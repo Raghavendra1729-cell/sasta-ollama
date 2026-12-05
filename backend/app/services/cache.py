@@ -1,0 +1,103 @@
+import copy
+import threading
+import time
+from collections import OrderedDict
+from typing import Any, Optional
+
+import mlx.core as mx
+
+
+class PrefixKVCache:
+    """Thread-safe bounded LRU + TTL cache for shared system-prompt KV tensors."""
+
+    def __init__(
+        self,
+        max_entries: int = 8,
+        max_memory_mb: float = 512.0,
+        ttl_seconds: float = 300.0,
+    ) -> None:
+        self.max_entries = max_entries
+        self.max_memory_bytes = int(max_memory_mb * 1024 * 1024)
+        self.ttl_seconds = ttl_seconds
+        self._lock = threading.Lock()
+        self._store: OrderedDict[tuple[int, ...], tuple[list[Any], float, int]] = OrderedDict()
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+
+    def _evict_expired(self, now: float) -> None:
+        expired = [k for k, (_, ts, _) in self._store.items() if (now - ts) > self.ttl_seconds]
+        for k in expired:
+            del self._store[k]
+            self.evictions += 1
+
+    def _total_bytes(self) -> int:
+        return sum(nbytes for _, _, nbytes in self._store.values())
+
+    @staticmethod
+    def _measure_bytes(kv_cache: list[Any]) -> int:
+        return sum(int(layer.nbytes) for layer in kv_cache if hasattr(layer, "nbytes"))
+
+    @staticmethod
+    def _clone_cache(kv_cache: list[Any]) -> list[Any]:
+        # Clone layer containers and arrays so subsequent decoding never mutates cached snapshots.
+        cloned = []
+        for layer in kv_cache:
+            new_layer = copy.copy(layer)
+            if hasattr(layer, "keys") and layer.keys is not None:
+                new_layer.keys = mx.array(layer.keys)
+            if hasattr(layer, "values") and layer.values is not None:
+                new_layer.values = mx.array(layer.values)
+            cloned.append(new_layer)
+        return cloned
+
+    def get(self, prefix_tokens: tuple[int, ...]) -> Optional[list[Any]]:
+        with self._lock:
+            now = time.monotonic()
+            self._evict_expired(now)
+            if prefix_tokens not in self._store:
+                self.misses += 1
+                return None
+            self.hits += 1
+            kv_cache, _, nbytes = self._store[prefix_tokens]
+            self._store[prefix_tokens] = (kv_cache, now, nbytes)
+            self._store.move_to_end(prefix_tokens)
+            return self._clone_cache(kv_cache)
+
+    def put(self, prefix_tokens: tuple[int, ...], kv_cache: list[Any]) -> None:
+        with self._lock:
+            now = time.monotonic()
+            self._evict_expired(now)
+            snapshot = self._clone_cache(kv_cache)
+            nbytes = self._measure_bytes(snapshot)
+            if nbytes > self.max_memory_bytes:
+                return
+            if prefix_tokens in self._store:
+                self._store.move_to_end(prefix_tokens)
+            self._store[prefix_tokens] = (snapshot, now, nbytes)
+
+            while len(self._store) > self.max_entries or self._total_bytes() > self.max_memory_bytes:
+                self._store.popitem(last=False)
+                self.evictions += 1
+
+    def clear(self) -> None:
+        with self._lock:
+            self._store.clear()
+            self.hits = 0
+            self.misses = 0
+            self.evictions = 0
+
+    def stats(self) -> dict[str, Any]:
+        with self._lock:
+            self._evict_expired(time.monotonic())
+            lookups = self.hits + self.misses
+            return {
+                "entries": len(self._store),
+                "max_entries": self.max_entries,
+                "memory_mb": round(self._total_bytes() / (1024 * 1024), 2),
+                "max_memory_mb": round(self.max_memory_bytes / (1024 * 1024), 1),
+                "hits": self.hits,
+                "misses": self.misses,
+                "evictions": self.evictions,
+                "hit_rate": round(self.hits / lookups, 3) if lookups else 0.0,
+            }
