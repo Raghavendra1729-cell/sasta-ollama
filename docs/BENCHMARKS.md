@@ -13,7 +13,7 @@ All numbers below were measured locally on an **Apple M2 MacBook (8-core GPU, 16
 | Prefix cache — 1,317-tok prompt (Cold → Warm TTFT) | **4,273.5 ms → 84.4 ms** (**50.63× faster**) | Reusing long system prompt skips 1,301 tokens |
 | Prefix cache correctness (`T=0.0`) | **Exact Match: PASS** · **Clone Safe: PASS** | 0 numerical drift between cold & warm; follow-up decode doesn't corrupt cached tensors |
 | Warm TTFT (`p50` / `p95`, `n=5`) | **125.7 ms / 131.1 ms** | Consistently fast first token when prefix is cached |
-| Decode latency (`TPOT` / `p95 ITL`) | **29.8 ms / 40.1 ms** | Smooth token-by-token typing with no micro-stalls |
+| Decode latency (mean `TPOT` / max `p95 ITL`, `n=5`) | **29.8 ms / 40.1 ms** | Smooth token-by-token typing with no micro-stalls |
 | Decode throughput & peak GPU memory | **34.1 tok/s** · **1.93 GB** | Memory-bandwidth-efficient 4-bit execution on 16 GB unified memory |
 | Prefix KV-Cache footprint (2 cached prefixes) | **72.0 MB** / 512.0 MB cap | Bounded LRU + 300s TTL prevents unbounded RAM growth |
 | Sampling math (`T=0.0` vs `T=1.2`) | **PASS** (Step-0 Top-1: **52.8% → 44.6%**, `7/24` non-#1 picks) | `T=0` is 100% deterministic; higher temp flattens softmax and samples alternatives |

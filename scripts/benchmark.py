@@ -1,10 +1,10 @@
 """
 Reproducible end-to-end benchmark suite for Sasta Ollama.
 
-Run while the server is up (`make run`):
+Run while the server is up (`make start`):
     make bench
     # or:
-    source .venv/bin/activate && python scripts/benchmark.py
+    .venv/bin/python scripts/benchmark.py
 """
 
 import asyncio
