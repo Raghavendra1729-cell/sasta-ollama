@@ -1,16 +1,16 @@
 # Sasta Ollama
 
-A local LLM inference server for Apple Silicon Macs built from scratch with **Apple MLX** and **FastAPI**.
+A local LLM inference server for Apple Silicon Macs built with **Apple MLX** and **FastAPI**.
 
 ## Why I Built This
 
-I wanted a lightweight clone of Ollama where I could pull open-weight models from Hugging Face (like `Qwen2.5-3B-Instruct-4bit`) and control every part of the serving stack myself — without wrapping Ollama or `mlx_lm.generate()`.
+I wanted a small local clone of Ollama where I could pull open-weight models from Hugging Face (like `Qwen2.5-3B-Instruct-4bit`) and control the serving stack myself instead of wrapping Ollama or `mlx_lm.generate()`.
 
-Here is what I implemented from first principles:
-- **Custom prefill & decode loop:** Chunked prefill (`512` tokens) and an explicit token-by-token loop with Temperature, Top-K, Top-P sampling, Top-5 token probabilities, and per-token latency (`ITL`).
-- **Prefix KV-Cache:** Thread-safe LRU + TTL cache that clones saved system-prompt KV tensors so repeat prompts skip re-reading them (**22×–50×** faster first token, zero output drift).
-- **Backpressure & cancellation:** Single dedicated GPU worker thread with a bounded FIFO queue (`HTTP 429` + `Retry-After` on bursts) and immediate GPU cancellation when a client disconnects.
-- **Inspection UI & live test suite:** A minimal React debugger that shows every generated token, its Top-5 candidate probabilities, and 6 tunable live GPU tests.
+What I built directly on `mlx.core` and model forward passes:
+- **Chunked prefill & explicit decode loop:** `512`-token chunked prefill and a manual token-by-token loop with Temperature, Top-K, Top-P sampling, unfiltered Top-5 token probabilities, and per-token latency (`ITL`).
+- **Prefix KV-Cache:** Thread-safe LRU + TTL cache that clones saved system-prompt KV tensors so repeat prompts skip re-reading them (**22.6×–50.6×** faster TTFT in `make bench` on 467–1,317-token prompts; **13.5×** in the live UI test on ~450 tokens, with bit-identical `T=0` outputs).
+- **Backpressure & cancellation:** Single dedicated GPU worker thread with a bounded FIFO queue (`HTTP 429` + `Retry-After: 2` on bursts) and cooperative GPU cancellation on client disconnect.
+- **Inspection UI & live test suite:** A minimal React debugger showing every generated token, its Top-5 candidate probabilities, and 6 tunable live GPU tests.
 
 ---
 
@@ -20,18 +20,17 @@ Requires an **Apple Silicon Mac** (M1 / M2 / M3 / M4), Python 3.10+, and Node.js
 
 ```bash
 make setup    # creates .env, installs Python + Node deps, builds the UI
-make start    # runs backend API + web UI together on http://127.0.0.1:8000
+make start    # runs backend API + built UI together on http://127.0.0.1:8000
 ```
 
 Open **http://127.0.0.1:8000**.
 
-To run both the backend (`:8000`) and Vite frontend hot-reload (`:5173`) together during development:
+Other commands:
+- `make dev` — runs backend (`:8000`) and Vite frontend hot-reload (`:5173`) together (`Ctrl+C` stops both).
+- `make test` — runs the backend unit & API suite (`19/19`, ~0.25s, no GPU weights needed).
+- `make bench` — runs the 7-part live GPU benchmark (`scripts/benchmark.py`).
 
-```bash
-make dev
-```
-
-> First startup downloads `mlx-community/Qwen2.5-3B-Instruct-4bit` (~1.75 GB) once to `~/.cache/huggingface`. Subsequent restarts load from SSD in **~2 seconds**. Change `MODEL_ID` in `.env` to run any other MLX open-weight model.
+> First startup downloads `mlx-community/Qwen2.5-3B-Instruct-4bit` (~1.75 GB) once to `~/.cache/huggingface`. Subsequent restarts load from SSD in **~2 seconds**. Change `MODEL_ID` in `.env` to run any compatible MLX chat/instruct decoder model (e.g., Qwen2.5, Llama 3).
 
 ---
 
@@ -50,12 +49,11 @@ make dev
 
 - **Prefix Cache Reuse (`Cache HIT (19)`):** Reusing the same system prompt clones the cached KV tensors instead of recomputing them.
 - **Stochastic Sampling (`Step 6`):** At `Temperature = 0.7`, the sampler picks **`·memory` (37.5%)** over rank #1 `·precision` (57.3%).
-- **Inline Tooltips:** Hovering any **`i`** icon gives a short definition and concrete example.
 
 ### 3. Tests 1 & 2 — Prefix Cache Speedup & Per-Token ITL Jitter
 ![Tests 1 & 2 — Prefix KV-Cache Speedup and Per-Token ITL Jitter](docs/assets/tests-speed.png)
 
-- **Test 1 — Prefix KV-Cache:** Runs a ~450-token system prompt cold (`1,627 ms`) and warm (`120 ms`, **`13.5×` faster**), checks byte-for-byte **Exact match** at `T=0`, and runs a follow-up query to confirm cached tensors are **Clone safe**.
+- **Test 1 — Prefix KV-Cache:** Runs a ~450-token system prompt cold (`1,627 ms`) and warm (`120 ms`, **`13.5×` faster**), checks bit-identical **Exact match** at `T=0`, and runs a follow-up query to confirm cached tensors are **Clone safe**.
 - **Test 2 — Decode Latency & ITL Jitter:** Generates 48 tokens and plots each step's `ITL` against the `65 ms` SLO (`p50 27.7 ms`, `p95 30.6 ms`, `36.4 tok/s`).
 
 ### 4. Tests 3 & 4 — Sampling Math & Multi-Turn Cache Isolation
@@ -96,21 +94,7 @@ Prompt
 5. SSE Stream            (stream tokens + ITL ms; cancel GPU immediately on disconnect)
 ```
 
-Full architecture diagram and component notes: **[docs/DESIGN.md](docs/DESIGN.md)**.
-
----
-
-## Settings & Metrics
-
-| Term | Meaning | Example |
-| --- | --- | --- |
-| **Temperature** | Controls how deterministic or creative sampling is. | `0.0` always picks #1; `0.7` is balanced; `1.2+` explores alternatives. |
-| **Top-K** | Restricts sampling to the top `K` highest-probability tokens. | `Top-K = 40` discards rank 41+. |
-| **Top-P** | Keeps the smallest set of top tokens whose probabilities sum to `P`. | `Top-P = 0.9` keeps the top 90% probability mass. |
-| **Prefix Cache** | Reuses saved KV tensors for repeated system prompts. | 1,317-tok system prompt TTFT drops from **4.27s → 84 ms**. |
-| **TTFT** | *Time To First Token* — wait before the first token arrives. | `~1,800 ms` cold vs `~80 ms` on Prefix Cache HIT. |
-| **TPOT** | *Time Per Output Token* — average decode ms per token. | `~29 ms` ≈ **34 tok/s**. |
-| **p95 ITL** | *95th-percentile Inter-Token Latency* — tail latency between tokens. | `~31–40 ms` indicates smooth streaming without stalls. |
+Full architecture diagram and component details: **[docs/DESIGN.md](docs/DESIGN.md)**.
 
 ---
 
@@ -118,26 +102,30 @@ Full architecture diagram and component notes: **[docs/DESIGN.md](docs/DESIGN.md
 
 Measured via `make bench` on an **Apple M2 (16 GB Unified Memory)** with `Qwen2.5-3B-Instruct-4bit`:
 
-- **Prefix KV-Cache:** `1,804 ms → 79.9 ms` (**22.6× faster** on 467 tok) and `4,273 ms → 84.4 ms` (**50.6× faster** on 1,317 tok) with `Exact Match: PASS`.
-- **Decode Throughput & Latency:** **`34.1 tok/s`**, **`TPOT 29.8 ms`**, **`p95 ITL 40.1 ms`**, **`1.93 GB` peak GPU**.
+- **Prefix KV-Cache:** `1,804.0 ms → 79.9 ms` (**22.6× faster**, 467-tok prompt / 451 cached system tokens) and `4,273.5 ms → 84.4 ms` (**50.6× faster**, 1,317-tok prompt / 1,301 cached system tokens), `Exact Match: PASS`.
+- **Decode Throughput & Latency (`n=5`):** **`34.1 tok/s`** mean, **`TPOT 29.8 ms`** mean, **`p95 ITL 40.1 ms`** worst run, **`1.93 GB`** peak GPU.
 - **Burst Backpressure (`8` concurrent, queue cap `4`):** **`5× 200 OK`**, **`3× 429`** in `~22 ms`, **`0× 5xx`**.
 - **Unit & API Suite (`make test`):** **`19/19` passing in `0.25s`**.
 
-Full benchmark breakdown and raw output: **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
+Full report, methodology, and raw CLI output: **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
 
 ---
 
-## Commands & API
+## Settings & Metrics Reference
 
-| Command | What It Does |
-| --- | --- |
-| `make setup` | Creates `.env`, installs Python + Node deps, and builds the UI. |
-| `make start` | Starts backend API + built UI together on `http://127.0.0.1:8000`. |
-| `make dev` | Starts backend (`:8000`) + Vite frontend hot-reload (`:5173`) together. |
-| `make test` | Runs 19 backend unit & API tests (`~0.25s`, no GPU weights needed). |
-| `make bench` | Runs the 7-part live GPU benchmark (`scripts/benchmark.py`). |
+| Term | What It Controls / Measures | Example |
+| --- | --- | --- |
+| **Temperature** | Scales logits before softmax; lower is safer, higher explores alternatives. | `0.0` always picks argmax; `0.7` is balanced; `1.2` flattens probabilities. |
+| **Top-K** | Restricts sampling to the `K` highest-probability tokens. | `Top-K = 40` masks out rank 41+. |
+| **Top-P** | Keeps the smallest top token set whose cumulative probability reaches `P`. | `Top-P = 0.9` keeps the top 90% probability mass. |
+| **Prefix Cache** | Reuses cloned KV tensors for repeated system prompts. | Skips recomputing unchanged system tokens on repeat turns. |
+| **TTFT** | *Time To First Token* — prefill + first decode latency. | Dominated by prompt length unless Prefix Cache hits. |
+| **TPOT** | *Time Per Output Token* — mean decode ms per generated token. | `30 ms` ≈ `33 tok/s`. |
+| **p95 ITL** | *95th-percentile Inter-Token Latency* — tail spacing between consecutive tokens. | Catches streaming stutters that mean throughput hides. |
 
-Direct API call (`POST /v1/chat/completions`):
+---
+
+## Direct API (`curl`)
 
 ```bash
 curl -s http://127.0.0.1:8000/v1/chat/completions \
@@ -167,7 +155,7 @@ Sasta Ollama/
 │   ├── app/
 │   │   ├── main.py              # FastAPI lifespan, CORS, routes, static UI mount
 │   │   ├── config.py            # Startup-validated settings from .env
-│   │   ├── api/                 # chat.py (/v1/chat/completions) & system.py (/health, /metrics)
+│   │   ├── api/                 # chat.py (/v1/chat/completions) & system.py (/health, /metrics, /v1/models, /cache/clear)
 │   │   ├── schemas/             # chat.py (Pydantic input validation)
 │   │   └── services/            # engine.py, cache.py, scheduler.py, metrics.py
 │   └── tests/
@@ -185,6 +173,6 @@ Sasta Ollama/
 
 ## Tradeoffs
 
-- **Apple MLX vs PyTorch MPS / llama.cpp:** MLX maps directly to Apple Silicon unified memory and 4-bit weights while keeping chunked prefill, KV-cache cloning, and the decode loop readable in Python. On NVIDIA GPUs in production, I would swap `backend/app/services/engine.py` for **vLLM** or **SGLang** without changing the API or UI.
-- **4-bit 3B (`Qwen2.5-3B-Instruct-4bit`):** Autoregressive decode is memory-bandwidth bound (~100 GB/s on M2). 4-bit quantization cuts model size from ~6 GB (FP16) to ~1.75 GB, roughly tripling decode speed while keeping headroom on a 16 GB machine.
+- **Apple MLX vs PyTorch MPS / llama.cpp:** MLX maps directly to Apple Silicon unified memory and 4-bit weights while keeping chunked prefill, KV-cache cloning, and the decode loop readable in Python. On NVIDIA GPUs in production, I would replace `engine.py` and the single-worker `scheduler.py` with **vLLM** or **SGLang** behind the same FastAPI response schema (mapping OpenAI `logprobs` to the step trace) without changing the React UI.
+- **4-bit 3B (`Qwen2.5-3B-Instruct-4bit`):** Autoregressive decode is memory-bandwidth bound (~100 GB/s on M2). 4-bit quantization cuts model size from ~6 GB (FP16) to ~1.75 GB, roughly tripling decode speed while keeping memory headroom on a 16 GB machine.
 - **Scaling Beyond One Laptop:** Replace the single-worker FIFO queue with **continuous batching + PagedAttention**, deploy multiple GPU replicas behind a prefix-aware router, and share prefix KV blocks across nodes.

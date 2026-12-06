@@ -24,7 +24,7 @@ dev: ## Run backend (:8000) and frontend hot-reload (:5173) together
 		(cd frontend && npm run dev) & \
 		wait'
 
-test: ## Run 19 backend unit & API tests (~0.25s)
+test: ## Run backend unit & API tests
 	PYTHONPATH=backend $(PYTHON) -m unittest discover -s backend/tests -v
 
 bench: ## Run 7-part GPU benchmark against http://127.0.0.1:8000
