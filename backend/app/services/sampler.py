@@ -50,9 +50,9 @@ def sample_batch(
 ) -> tuple[mx.array, tuple[mx.array, mx.array] | None]:
     """Builds one lazy graph that picks a token for every row of `logits` (B, V).
 
-    Rows with temperature below MIN_TEMPERATURE take the argmax. Nothing is evaluated here, so the caller reads
-    the whole batch with a single sync. The top-5 (ids, probabilities) covers every row, at
-    that row's temperature, and is only built when asked for."""
+    Rows with temperature below MIN_TEMPERATURE take the argmax. Nothing is evaluated here,
+    so the caller reads the whole batch with a single sync. The top-5 (ids, probabilities)
+    covers every row, at that row's temperature, and is only built when asked for."""
     logits = logits.astype(mx.float32)
     temperatures = [t if t >= MIN_TEMPERATURE else 0.0 for t in temperatures]
     greedy = mx.argmax(logits, axis=-1)
