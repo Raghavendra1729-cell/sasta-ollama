@@ -23,7 +23,7 @@ export class ApiError extends Error {
 
 const SECRET_KEY = 'sasta.secret';
 
-// Storage throws when the browser blocks site data; then no secret is kept.
+// Storage throws when the browser blocks site data; then the secret is kept only while the page is open.
 function storage<T>(use: () => T, fallback: T): T {
   try {
     return use();
@@ -32,9 +32,16 @@ function storage<T>(use: () => T, fallback: T): T {
   }
 }
 
-export const getSecret = () => storage(() => localStorage.getItem(SECRET_KEY), null);
-export const saveSecret = (value: string) => storage(() => localStorage.setItem(SECRET_KEY, value), undefined);
-export const forgetSecret = () => storage(() => localStorage.removeItem(SECRET_KEY), undefined);
+let unsaved: string | null = null;
+
+export const getSecret = () => storage(() => localStorage.getItem(SECRET_KEY), null) ?? unsaved;
+export const saveSecret = (value: string) => {
+  unsaved = storage(() => (localStorage.setItem(SECRET_KEY, value), null), value);
+};
+export const forgetSecret = () => {
+  unsaved = null;
+  storage(() => localStorage.removeItem(SECRET_KEY), undefined);
+};
 
 function withSecret(headers: Record<string, string> = {}): Record<string, string> {
   const secret = getSecret();
