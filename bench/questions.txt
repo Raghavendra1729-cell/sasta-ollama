@@ -1,0 +1,240 @@
+How does an OS process differ from a thread in brief?
+Why are Python tuples often faster to iterate over than lists?
+I keep seeing TCP and UDP mentioned in my networking lab. When would a real application prefer UDP even though it can drop packets?
+How much water should you add when cooking white rice on a stove?
+My SQL table has ten million rows and lookups by email are slow. In a few sentences, how does adding a B-tree index speed that up?
+I am working on a homework problem where I need to find the shortest path between two cities on a road map with only positive distances. My friend suggested breadth first search, while our textbook chapter covers Dijkstra. Why does plain breadth first search fail on weighted roads, and how does Dijkstra guarantee the shortest distance?
+What does the const keyword mean after a C++ member function?
+How does git fetch differ from git pull in daily work?
+When I run ls -l in Linux, I see permissions like rwxr-xr-x. Can you briefly explain what each of those three groups controls?
+Why is dividing any real number by zero left undefined?
+I know a hash table has average constant lookup time, yet professors still teach balanced binary search trees. What can a tree do easily that a hash table cannot?
+While building a small web app for class, my frontend running on localhost port 3000 tries to call my backend API on localhost port 8080, and the browser blocks the request with a CORS error. The same request works fine from curl in my terminal. In a few sentences, why does the browser block it and what header fixes it?
+What problem does a consensus protocol like Raft solve in a cluster?
+Why does coffee taste bitter when you brew it with boiling water?
+In virtual memory, the CPU translates virtual addresses to physical addresses on every load. What role does the TLB play to keep that fast?
+What does a DNS resolver actually return when you look up a domain?
+My Python function uses an empty list as a default argument, and values from earlier calls keep showing up. Why does this happen and how do I fix it?
+In our database project, two users try to book the last seat on a bus at the exact same moment. Both transactions read that one seat is left, and then both insert a booking row, leaving us with an overbooked bus. What isolation anomaly happened here, and what is one standard way SQL databases prevent it?
+What makes an algorithm greedy, and when can it give suboptimal answers?
+Why should a C++ base class with virtual methods have a virtual destructor?
+I accidentally committed a large binary file to my local branch, though I have not pushed yet. How does git reset --soft differ from git reset --hard here?
+What does the pipe symbol do between two commands in a Linux shell?
+Many web tutorials store session tokens in HTTP-only cookies instead of localStorage. In a few sentences, what security risk does an HTTP-only cookie help reduce?
+I wrote a small C program with two threads that share a global counter and increment it a million times each without any lock. Every time I run it, the final count is smaller than two million and changes between runs. Why do increments get lost at the CPU instruction level, and how does a mutex fix it?
+When is a linked list better than a dynamic array?
+What is the intuitive difference between a permutation and a combination?
+The CAP theorem says a distributed store faces a tradeoff during a network partition. What is the choice between consistency and availability in plain terms?
+Why do bananas ripen faster when stored inside a closed paper bag?
+Before an HTTPS page loads, the browser and server perform a TLS handshake. What are the two main things that handshake establishes?
+I am processing a five gigabyte log file in Python to count error lines, and my script crashes with a memory error when I call readlines on the file object. My lab partner told me to iterate over the file line by line or use a generator instead. Why does streaming lines use so much less RAM?
+How do INNER JOIN and LEFT JOIN return different rows in SQL?
+Why does merge sort always take O(n log n) time even on sorted input?
+I keep confusing pointers and references when passing objects into C++ functions. What are the main practical differences between a pointer parameter and a reference parameter?
+When should you use git stash before switching to another branch?
+Sometimes a process in Linux stays listed as a zombie in ps output. What is a zombie process, and how does the system clean it up?
+I am designing a feature for a text editor that needs to support undo and redo actions as the user types, deletes words, or pastes paragraphs. I was thinking about storing every edit in a queue, while my partner suggested two stacks. Why do two stacks fit undo and redo much better than a queue?
+How do HTTP status codes 401 and 403 differ in meaning?
+How do you tell if a square matrix has an inverse?
+During a context switch, the kernel pauses one process and runs another. What state does the OS save, and why do too many switches hurt throughput?
+What is the easiest way to remove a fresh coffee stain from cotton?
+Many microservices retry failed HTTP requests automatically, which can accidentally make outages worse. Why do engineers combine exponential backoff with random jitter?
+My home laptop has the private IP address 192.168.1.15, and my phone on the same Wi-Fi has 192.168.1.22, yet both can browse external websites at the same time through one public IP address from our ISP. How does NAT on the home router keep replies going back to the right device?
+How does a Python dictionary handle key collisions under the hood?
+What does database normalization try to prevent in relational tables?
+In class we solved the Fibonacci problem with plain recursion and it froze at n equal to 45. How does memoization turn that into linear time?
+What is RAII in C++ and why do developers rely on it?
+My teammate prefers git rebase over git merge when updating feature branches from main. What is the main tradeoff between rebasing and merging in a short summary?
+I wrote a bash script to back up a folder, saved it as backup.sh, and ran ./backup.sh, but Linux gave me a permission denied error even though I own the file. When I ran bash backup.sh instead, it worked right away. Why did those two commands behave differently, and what chmod command fixes ./backup.sh?
+What property must every node satisfy in a binary min-heap?
+Why should an HTTP GET request stay safe and idempotent?
+I often forget the difference between mean and median when summarizing exam scores. When does the median give a more honest picture than the mean?
+Why does drinking caffeine late in the afternoon disrupt sleep quality?
+Deadlock happens when processes wait on each other forever in a cycle. What are the four Coffman conditions required for a deadlock to occur?
+In my C++ assignment, I allocated an array with new int[100] inside a function, and halfway through the function an exception is thrown before my delete[] line runs. My instructor marked it as a memory leak and told me to use std::vector or std::unique_ptr instead. How do smart pointers or containers prevent that leak automatically?
+What is the role of the three-way handshake in TCP?
+What does the Python GIL stop multithreaded CPU-bound code from doing?
+People talk about ACID properties when defending relational databases. What do Atomicity and Durability guarantee if the server loses power mid-transaction?
+Why can binary search only run on sorted or monotonic data?
+Consistent hashing is used in distributed caches like Memcached to map keys to servers. Why does it handle adding or removing a node better than simple modulo hashing?
+Two of us edited the same Python file on different branches, and now when I run git merge feature-auth, Git pauses and reports a merge conflict with markers like <<<<<<< HEAD inside the file. I am nervous about breaking the code from my teammate. What are the exact short steps to resolve the conflict cleanly and finish the merge?
+How does a Linux hard link differ from a symbolic link?
+How does a trie speed up prefix autocomplete compared to a list?
+Modern browsers use a SameSite attribute on cookies to protect users. What is cross-site request forgery, and how does SameSite help block it?
+How do you keep cut apples from turning brown so quickly?
+In probability class we learned Bayes theorem for updating beliefs with new evidence. How does a false positive rate affect test results for a rare disease?
+I have an orders table with five million rows and a query that filters by customer_id and sorts by created_at descending. Right now I have two separate single-column indexes on customer_id and created_at, yet EXPLAIN still shows a slow filesort. How does a single composite index on (customer_id, created_at) solve this, and why does column order matter?
+What is thrashing in an operating system with virtual memory?
+Why does IPv6 exist when IPv4 already connects billions of devices?
+I noticed that checking membership with the in operator feels instant on a Python set but slows down on a large list. What is the time complexity difference?
+When is emplace_back better than push_back on a C++ std::vector?
+Quicksort has a worst-case runtime of O(n^2), yet it is still widely used in practice. In a few sentences, how do good implementations avoid that worst case?
+Our class project has a single leader database and two read replicas so read traffic can scale out. Right after a user updates their profile bio, the browser redirects to the profile page, reads from a replica, and still shows the old bio for two seconds. What causes this replication lag issue, and what is one simple workaround?
+How does git cherry-pick work when you only want one commit?
+What does the grep -rn flag combination do when searching code?
+A priority queue is often implemented with a binary heap stored in an array instead of pointer nodes. How are the parent and child indices computed in that array?
+Why does stretching gently after a run help reduce muscle stiffness?
+WebSockets and HTTP polling both let a browser show live chat messages. Why do WebSockets usually use less bandwidth and lower latency than polling?
+A program I wrote opens hundreds of temporary files inside a loop in Linux, forgets to close them, and after a minute starts failing with a too many open files error. Even though the machine has plenty of free disk space and RAM, no new sockets or files can open. What are file descriptors, and why does the kernel enforce a per-process limit?
+What does the big-O notation ignore when comparing two growth functions?
+Why do relational databases enforce foreign key constraints between tables?
+When I run traceroute to a website, it prints each router hop along the way. How does traceroute use the IP TTL field and ICMP messages to find those hops?
+How does shallow copying an object differ from deep copying in Python?
+Moving an object with std::move in C++ is often much faster than copying it. What actually happens inside a move constructor for something like std::string?
+I need to sort ten million 32-bit integers that represent user scores between 0 and 1000 for a benchmark task. Comparison sorts like merge sort take O(n log n) time, while my TA hinted I can beat that bound here. How does counting sort break the O(n log n) barrier, and what assumption makes that legal?
+What is idempotency in an API and why do payment systems require it?
+Why should you avoid force pushing to a shared main branch?
+When I close my SSH session, the long Python script I started stops running immediately. How do tools like tmux or nohup let a job keep running after logout?
+How does spaced repetition help students remember facts before final exams?
+Graphs can be represented with an adjacency matrix or an adjacency list. Which representation works better for a sparse social network graph, and why?
+I deployed a static portfolio website and noticed that every time I update styles.css, returning visitors keep seeing the old layout until they do a hard refresh. Someone suggested setting long Cache-Control max-age headers together with content hashes in the filename like styles.a9f3c.css. How does cache busting with hashed filenames give both speed and freshness?
+What happens inside the CPU when a hardware interrupt fires?
+Why is the binary logarithm log2(n) so common in computer science?
+Write-ahead logging is standard in PostgreSQL and SQLite. Why do databases write changes to an append-only log before updating the main data pages on disk?
+How does a network switch behave differently from a router?
+List comprehensions and generator expressions look almost identical in Python except for brackets versus parentheses. When should you pick a generator expression over a list comprehension?
+I defined a small helper function in a C++ header file and included that header in two different .cpp source files. Both files compile cleanly into object files, yet the linker fails with a multiple definition error for that function. Why does this happen during linking, and what are two standard ways to fix it in C++?
+How does depth first search explore a graph differently from breadth first search?
+Why does a cast iron pan need seasoning before cooking eggs?
+I found a bug in our repo that did not exist fifty commits ago, and checking commits by hand is slow. How does git bisect find the bad commit quickly?
+What does the PATH environment variable control in a Unix shell?
+A load balancer sits in front of five stateless web servers and spreads incoming requests. How do health checks stop users from hitting a crashed server?
+In our algorithms lab, we implemented a hash map using linear probing instead of separate chaining. After inserting and deleting thousands of keys, lookups became much slower even though the table was only thirty percent full, and naive deletion broke searches for other keys. Why are tombstones needed in open addressing, and how do they hurt performance over time?
+What does the DOM represent inside a modern web browser?
+How does preemptive scheduling differ from cooperative scheduling in an OS?
+Modular arithmetic shows up in hash tables and cryptography all the time. Why does (a + b) mod m always equal ((a mod m) + (b mod m)) mod m?
+When would a NoSQL document store fit better than SQL tables?
+Congestion control in TCP starts slow and ramps up the sending rate. Why does TCP slow start exist instead of sending at full link speed right away?
+I am using Python asyncio to fetch twenty web pages concurrently, and I accidentally put a normal time.sleep(5) call inside one of my async def coroutines. Suddenly every single coroutine paused for five seconds instead of just that one task. In a few sentences, why does time.sleep block the event loop and what asyncio call should replace it?
+Why does accessing an out-of-bounds array index cause undefined behavior in C++?
+What makes dynamic programming different from plain divide and conquer?
+My apartment gets really dry during winter heating season and my throat feels scratchy every morning. What are two practical ways to raise indoor humidity safely?
+What is stored inside the hidden .git directory of a repository?
+In Linux, people often run top or htop and look at the load average numbers. What does a load average of 4.0 mean on a four-core CPU versus a single-core CPU?
+In an e-commerce database, I store product prices as FLOAT columns, and when I sum ten items that cost 0.10 each, the total prints as 0.9999999999999999 instead of 1.00. My mentor told me never to store money in binary floating point columns. Why do binary floats have this error, and which SQL data type fixes it?
+What is a split-brain scenario in a high-availability server cluster?
+Why is inserting at the front of a dynamic array O(n)?
+A REST API uses verbs like POST, PUT, and PATCH to change server resources. How do PUT and PATCH differ in intent when updating a user profile?
+Why do operating systems separate user mode from kernel mode?
+Proof by induction always feels a bit like magic to me at first. What are the two parts you must prove so an induction argument holds for all integers?
+My teammate set up a web server on a cloud VM, and curl localhost:8000 works fine when logged in over SSH, yet trying to reach the public IP on port 8000 from a laptop times out. Netstat shows the process is bound to 127.0.0.1:8000 instead of 0.0.0.0:8000. What is the difference between those two bind addresses, and what else could still block external traffic?
+How do Python decorators wrap a function without changing its body?
+How does stack memory allocation differ from heap allocation in C++?
+Topological sort orders the nodes of a directed acyclic graph for tasks like build dependencies. Why can a graph with a cycle never have a valid topological order?
+Why does kneading bread dough make the finished loaf chewier?
+I wrote a quick .gitignore rule for logs, yet git status still tracks an old log file that was committed last week. Why is it still tracked, and how do I untrack it?
+When a program on Linux reads a small file from disk a second time, it finishes almost instantaneously even on a spinning hard drive. My professor said the kernel page cache kept the file blocks in unused RAM automatically. How does the OS page cache work, and what happens to that memory when another application suddenly needs more RAM?
+How does cron schedule recurring background jobs on a Linux machine?
+When should a SQL query filter rows with HAVING instead of WHERE?
+Message queues like RabbitMQ or Kafka decouple producers from consumers in backend systems. What main benefit does putting a queue between two services give during traffic spikes?
+What does a Bloom filter trade away to save memory?
+Single-page applications render most HTML in JavaScript inside the browser, while server-side rendering sends full HTML from the server. How do they compare on initial page load and SEO?
+I am trying to check if a string of parentheses, brackets, and curly braces like ([{}]) is properly balanced in a compiler exercise. I first tried just counting open and close symbols for each type, which incorrectly accepted ([)] as valid. Why do simple counters fail here, and how does a stack verify proper nesting in linear time?
+What does DHCP automatically assign when a laptop joins Wi-Fi?
+Why is the derivative of a constant function always zero?
+In Python, people often write with open(path) as f instead of calling f.close() manually. What does a context manager guarantee if an error happens halfway through reading?
+What causes jet lag after flying across several time zones?
+Inline functions and preprocessor macros both try to avoid function call overhead in C++. In a few sentences, why do modern C++ guidelines strongly prefer inline functions over macros?
+I accidentally ran git reset --hard HEAD~3 on my branch and thought I lost two hours of local commits forever. A senior student told me Git rarely deletes committed snapshots right away and pointed me to git reflog. What does the reflog track, and how do you use it to recover a lost commit?
+What is a system call and how does a program invoke one?
+Why can too many indexes actually slow down a write-heavy table?
+When troubleshooting a slow server, I see separate numbers for user CPU time, system CPU time, and iowait. What does high iowait usually tell you about the bottleneck?
+Why do microservice backends add a circuit breaker around remote calls?
+A balanced BST like an AVL tree or red-black tree does rotations after insertions. Why do we bother rotating instead of using a plain BST?
+On my login form, I stored plain MD5 hashes of user passwords in the database because I knew plaintext passwords were unsafe. During code review, my TA told me MD5 without a salt is still insecure even if nobody can reverse a hash directly. Why do unsalted fast hashes fail against attackers, and what should I use instead?
+What is amortized time complexity in a dynamic array append?
+How does ARP map an IP address to a MAC address?
+Two events in probability can be mutually exclusive or independent, and I mix those terms up. Can you explain the difference briefly using a simple coin or dice example?
+How can you tell if a bicycle tire needs more air?
+My Python class defines both __str__ and __repr__ methods, and I am unsure why both exist. Who is each method meant for in a short answer?
+I am building a game loop in C++ that processes a million particles every frame. Storing particles as a vector of pointers to separately heap-allocated objects ran four times slower than storing particle structs contiguously inside a single std::vector. How do CPU cache lines and spatial locality explain that speedup?
+What changes does git diff show compared to git diff --staged?
+Why does Linux separate standard output from standard error streams?
+In Linux, calling fork() creates a child process that looks like an exact copy of the parent. How does copy-on-write avoid copying all of memory immediately?
+What is a SQL injection attack in simple terms?
+Clock skew between servers makes timestamps unreliable for ordering events across a cluster. How do logical clocks like Lamport timestamps help track causality instead?
+Whenever I join a video call on campus Wi-Fi, occasional packet drops cause a tiny glitch in audio for a fraction of a second, yet the call keeps moving forward smoothly. When I download a ZIP file on the same network, it never arrives corrupted even if packets drop. Why do live media and file transfers choose different transport guarantees?
+What does DNS caching in your browser or OS speed up?
+When should you choose a deque over a regular queue?
+Minimum spanning tree algorithms like Kruskal and Prim both connect all vertices with lowest total weight. What is the main difference in how the two algorithms grow the tree?
+Why does reading on paper before bed feel easier than a phone?
+In linear algebra, the dot product of two vectors returns a single number. What does it mean geometrically when the dot product of two nonzero vectors is zero?
+I noticed that in Python, writing a = [1, 2, 3] and then b = a makes changes to b also modify a, whereas writing x = 5 and y = x followed by y = 6 leaves x unchanged. This tripped me up during a debugging session. In a few sentences, how do mutable objects, immutable objects, and variable bindings explain this behavior?
+What problem do C++ header guards or pragma once prevent?
+Why do CPUs use tiered L1, L2, and L3 caches instead of one?
+Parameterized queries are the main defense against SQL injection in web backends. Why is passing user input as bound parameters safer than string concatenation?
+What does a detached HEAD state in Git actually mean?
+I want to check which process is currently listening on port 5432 on my Ubuntu server. What standard Linux command shows open listening ports and the process behind them?
+We run a background worker that pulls invoice jobs from a queue and sends billing emails to customers. If a worker crashes right after sending an email but before acknowledging the queue message, the queue redelivers the same job to another worker and the customer gets billed twice. What does at-least-once delivery mean, and how do deduplication keys prevent duplicate charges?
+How does a subnet mask split an IPv4 address into two parts?
+Why do browsers enforce the same-origin policy across open tabs?
+Disjoint set union, also called union-find, tracks connected components in a graph quickly. What does path compression do when you call find on a deep tree?
+What is the basic idea behind compounding interest in a savings account?
+A sliding window technique often reduces nested loops over arrays from O(n^2) down to O(n). What kind of subarray problems fit a sliding window?
+On a shared multi-core server, one rogue thread gets stuck in a tight infinite loop doing math, yet I can still open a terminal and type commands without the whole machine freezing. A classmate asked how a single stuck program does not hog the computer forever. How do timer interrupts and the OS scheduler keep the system responsive?
+What does standard deviation tell you about a set of numbers?
+Why do Python developers use virtual environments like venv for each project?
+C++ templates let you write one generic function that works on int, double, or custom classes. Why does template code usually live in header files instead of .cpp files?
+Can a SQL unique index replace a primary key, or how do they differ?
+Before opening a pull request, some teams ask contributors to squash messy work-in-progress commits. What does squashing commits do to repository history, and why do teams like it?
+My web app renders a list of ten thousand table rows directly into the DOM on page load, and scrolling feels sluggish with high memory usage in Chrome DevTools. A frontend developer recommended windowing or virtualized lists instead of mounting every row at once. How does list virtualization work, and why does it make scrolling smooth?
+What does the sudo command actually check before running a command?
+Why do distributed systems use heartbeats between nodes in a cluster?
+HTTP/2 introduced multiplexing over a single TCP connection compared to HTTP/1.1. What head-of-line blocking problem did HTTP/2 solve at the HTTP layer?
+Why does adding a pinch of salt improve the flavor of sweet desserts?
+A ring buffer uses a fixed-size array with head and tail pointers that wrap around. Why is it so popular for audio streams and network packet queues?
+Our analytics team runs heavy reporting queries every hour that scan millions of sales rows across five joined tables, and whenever those reports run, normal customer checkouts slow to a crawl on the same database. Someone suggested separating OLTP and OLAP workloads. What is the difference between OLTP and OLAP, and why does splitting them help checkout latency?
+What is a race condition in concurrent programming in plain words?
+Why does Dijkstra fail when a graph contains negative edge weights?
+Graph theory defines a tree as a connected acyclic graph. Why does any tree with n vertices always have exactly n minus 1 edges?
+What does the *args and **kwargs syntax let a Python function accept?
+Sometimes a C++ program compiles cleanly yet crashes at runtime with a segmentation fault. What are two common causes of a segfault in C++?
+I want to find the five largest directories inside /var on a Linux server that is almost out of disk space, because df -h says the root partition is ninety-eight percent full. However, deleting a huge log file held open by a running service did not free space right away. Why did the disk space stay used until the service restarted?
+Why do web deployments put a reverse proxy like Nginx in front?
+How does a Git tag differ from a normal branch?
+Sharding splits one huge database table across multiple servers by a shard key. What is a hot shard, and how does a poor shard key like signup date cause one?
+How does taking short breaks during long study sessions improve focus?
+Every time I connect to a new SSH server, it asks me to verify a host key fingerprint. What attack does checking that fingerprint guard against?
+I am writing a search feature that looks for a short pattern word inside a huge DNA sequence millions of characters long. The naive nested-loop string search works on small tests, yet takes too long on repetitive strings like AAAAAB. In a few sentences, what is the core idea behind KMP string matching that avoids re-checking characters it already matched?
+Why are B-trees preferred over binary search trees for disk storage?
+What does a database transaction rollback do when an error occurs?
+Semaphores and mutexes both coordinate access to shared resources across threads. What is the key difference between a binary mutex and a counting semaphore with a quick example?
+How is a vector different from a plain scalar in math?
+In Python, sorting a list of dicts by one field is easy with the key parameter and a lambda. How does list.sort() differ from the built-in sorted() function?
+In a C++ class, I added a raw pointer member allocated in the constructor and freed it in the destructor, without writing a copy constructor or copy assignment operator. When I passed an instance by value to a function, my program crashed with a double free error. What is the Rule of Three or Five, and why did default copying break here?
+What does the SIGTERM signal ask a running Linux process to do?
+Why do websites use a CDN to serve images and videos?
+Sometimes I want to undo a commit that was already pushed to a shared main branch. Why is git revert safer than git reset in that situation?
+Why does a thermos flask keep hot soup warm for hours?
+Eventual consistency lets replicas answer reads quickly without waiting for global coordination. What is one everyday app feature where eventual consistency is fine and one where it is not?
+I am implementing an LRU cache with a fixed capacity of one thousand items, and I need both get and put operations to run in O(1) time. Using only a hash map does not track recency, while using only a doubly linked list makes lookups O(n). How does combining a hash map and a doubly linked list achieve O(1) for both?
+How does network latency differ from network bandwidth in brief?
+How does a heuristic guide A* search compared to plain Dijkstra?
+A database view looks like a normal table when you query it with SELECT. How does a regular view differ from a materialized view in storage and freshness?
+What does memory fragmentation mean inside a heap allocator?
+Computers store negative integers using twos complement rather than a separate sign bit. What big advantage does twos complement give the CPU adder circuit?
+Our team writes a lot of Python data scripts and some functions expect strings while others expect integers, causing bugs that only show up late during production runs. Someone recommended adding type hints and running mypy in CI, though another teammate argued Python ignores type hints at runtime anyway. What value does static type checking still give in Python?
+When should you pick std::map over std::unordered_map in C++?
+Why do houseplants often develop yellow leaves when you overwater them?
+I need to pass secrets like an API key to a backend service running in Linux. Why are environment variables or secret files safer than hardcoding keys in source code?
+What does a web browser do during the CSS layout reflow step?
+In a large repository, git blame shows who last changed each line of a file. In a few sentences, when is git blame genuinely useful during debugging?
+At a coffee shop with open Wi-Fi, I open a banking site over HTTPS and see the padlock icon in the browser bar. My friend claims anyone on the same Wi-Fi can still read my account balance by sniffing packets with Wireshark. What does HTTPS hide from a local Wi-Fi eavesdropper, and what metadata can they still see?
+What is rate limiting and why do public APIs enforce it?
+How does a circular linked list differ from a standard singly linked list?
+NP-complete problems like the traveling salesman problem show up in logistics all the time. Why do engineers use approximation algorithms or heuristics instead of waiting for an exact solution?
+What does a correlation coefficient close to zero tell you?
+Solid state drives have no spinning platters, yet operating systems still use I/O schedulers and buffering. Why does batching small writes still matter for SSD speed and lifespan?
+In our student forum app, we have a posts table and a comments table, and our homepage loads twenty posts and then runs a separate SQL query inside a loop to fetch the comment count for each post. Even on a fast database, the page feels slow. What is the N+1 query problem, and what is one way to fix it?
+How do Python dataclasses reduce boilerplate when defining simple data containers?
+How does compile-time polymorphism in C++ differ from runtime polymorphism?
+When packing for a week-long trip with only a carry-on backpack, space runs out quickly. What are two or three practical packing habits that save room without wrinkling everything?
+What does the command tail -f do on a log file?
+Content Security Policy headers are recommended on modern web apps. In a few sentences, how does a CSP header reduce the damage if an XSS bug slips into a page?
+Our app caches popular product pages in Redis for ten minutes to protect the database. When the cache key for a viral homepage item expires at peak traffic, five hundred web requests miss Redis at the exact same millisecond and all hit PostgreSQL together, causing a latency spike. What is a cache stampede, and what is one way to prevent it?
+Why does Git identify every commit with a cryptographic hash?
+Why is the pigeonhole principle useful in computer science proofs?
+Modern browsers often use QUIC and HTTP/3 over UDP instead of TCP. What is one reason running HTTP/3 over UDP can feel faster on flaky mobile networks?
+How do you tell if fresh eggs are still safe to eat?
+Two-pointer techniques often solve problems on sorted arrays like finding a pair that sums to a target. Why does moving the two pointers inward work in linear time?
+I noticed my laptop gets warm and the fan spins up when a single browser tab runs a heavy WebGL animation, even though total CPU usage only shows twelve percent across eight cores. My friend was confused why twelve percent could still cause heat and lag. How does a single-threaded workload saturate one CPU core, and why does total percentage hide that bottleneck?
