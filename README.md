@@ -76,7 +76,7 @@ Stop the server before `make test-gpu`; two processes would share the GPU. What 
 
 ## How it connects to my other two projects
 
-A chat agent called Diablo calls my gateway (`~/Desktop/gateway`), and the gateway routes to this server as its provider `sasta`. The request path is Diablo -> gateway -> Sasta. The gateway owns keys and per-client rate limits. Sasta only limits what protects this Mac (batch size, queue length, context and body size) and answers 429 with `Retry-After` when its queue is full, so the gateway can try another provider. The settings I use for that, including the Docker case, are in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+A chat agent called Diablo calls my gateway project, and the gateway routes to this server as its provider `sasta`. The request path is Diablo -> gateway -> Sasta. The gateway owns keys and per-client rate limits. Sasta only limits what protects this Mac (batch size, queue length, context and body size) and answers 429 with `Retry-After` when its queue is full, so the gateway can try another provider. The settings I use for that, including the Docker case, are in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Measured results
 
