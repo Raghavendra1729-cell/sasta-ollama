@@ -157,3 +157,10 @@ def test_defaults_are_defined_once():
         request.top_k,
         request.top_p,
     )
+
+
+def test_tiny_positive_temperature_is_greedy_and_never_nan():
+    logits = mx.array([[1.0, 5.0, 2.0, -3.0], [4.0, 0.5, 9.0, 1.0]])
+    tokens, top5 = sample_batch(logits, [1e-40, 1e-30], [1.0, 1.0], [0, 0], want_top5=True)
+    assert tokens.tolist() == [1, 2]
+    assert not mx.any(mx.isnan(top5[1])).item()
