@@ -16,7 +16,7 @@ from app.main import create_app
 from app.services.model_host import MODEL_LOAD_FAILED
 from app.services.scheduler import INFERENCE_FAILED
 from tests.fakes import FakeModel, FakeTokenizer
-from tests.test_scheduler import make_engine
+from tests.test_scheduler import make_engine, wait_until
 
 CHAT = {"messages": [{"role": "user", "content": "Hi"}]}
 URL = "/v1/chat/completions"
@@ -332,12 +332,10 @@ def test_full_queue_is_429_with_retry_after():
 
             threads = [threading.Thread(target=post)]
             threads[0].start()
-            while not scheduler.stats()["prefilling"]:
-                threading.Event().wait(0.002)
+            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
             threads.append(threading.Thread(target=post))
             threads[1].start()
-            while scheduler.stats()["waiting"] < 1:
-                threading.Event().wait(0.002)
+            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
 
             rejected = api.post(URL, json=CHAT)
             assert rejected.status_code == 429
@@ -520,11 +518,9 @@ def test_full_queue_is_refused_without_tokenizing():
                 for _ in range(2)
             ]
             threads[0].start()
-            while not scheduler.stats()["prefilling"]:
-                threading.Event().wait(0.002)
+            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
             threads[1].start()
-            while scheduler.stats()["waiting"] < 1:
-                threading.Event().wait(0.002)
+            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
 
             calls_before = tokenizer.encode_calls
             rejected = api.post(URL, json=CHAT)
@@ -562,8 +558,7 @@ def test_non_stream_request_in_flight_at_shutdown_is_503():
 
         thread = threading.Thread(target=post)
         thread.start()
-        while scheduler.stats()["active"] < 1:
-            threading.Event().wait(0.002)
+        wait_until(lambda: scheduler.stats()["active"] >= 1, "an active request")
         scheduler.shutdown()
         thread.join(timeout=10)
     response = result["response"]
@@ -637,11 +632,9 @@ def test_fast_path_refusal_counts_rejected_429():
                 for _ in range(2)
             ]
             threads[0].start()
-            while not scheduler.stats()["prefilling"]:
-                threading.Event().wait(0.002)
+            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
             threads[1].start()
-            while scheduler.stats()["waiting"] < 1:
-                threading.Event().wait(0.002)
+            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
             assert api.post(URL, json=CHAT).status_code == 429
             assert scheduler.stats()["totals"]["rejected_429"] == 1
             model.gate.set()

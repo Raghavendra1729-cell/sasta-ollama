@@ -271,6 +271,7 @@ def test_sanity_answers_in_batches_of_eight(engine, make_scheduler):
     for start in range(0, len(SANITY), 8):
         texts = [case["prompt"] for case in SANITY[start : start + 8]]
         sinks.extend(run_together(engine, scheduler, texts, max_tokens=32))
+    assert_batched(*sinks)
     check_sanity(sinks)
 
 
