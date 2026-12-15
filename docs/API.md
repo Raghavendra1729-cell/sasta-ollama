@@ -49,7 +49,7 @@ Headers, all optional:
 | `model` | Optional. If given it must be the loaded model id, otherwise 404. |
 | `messages` | Roles `system`, `user`, `assistant`, and `developer` (treated as `system`). `content` is a string, or OpenAI's list of `{"type": "text", "text": ...}` parts (joined with newlines). Any other part type, such as `image_url`, is refused with 400; `tool` messages and assistant `tool_calls` return 400 (`unsupported_parameter`). At most `MAX_MESSAGES` messages of at most `MAX_MESSAGE_CHARS` characters. |
 | `max_tokens`, `max_completion_tokens` | At least 1, default 256. `max_completion_tokens` wins if both are set. Lowered to fit `MAX_CONTEXT_TOKENS`. |
-| `temperature` | 0 to 2, default 0.7. 0 means greedy. |
+| `temperature` | 0 to 2, default 0.7. 0 means greedy; anything below 0.00001 is treated as 0. |
 | `top_p`, `top_k` | Default 0.9 and 0 (off). `top_k` is not in the OpenAI spec; the Playground sends 40. |
 | `null` values | An explicit `null` for `temperature`, `top_p`, `top_k`, `stream`, `n`, `stop` or `stream_options` means the default. |
 | `stop` | A string or up to 4 strings. Matched on the decoded text, so a stop string split across tokens still stops; the stop text itself is never sent. |
@@ -86,7 +86,7 @@ data: {..."choices":[],"usage":{"prompt_tokens":24,"completion_tokens":57,"total
 data: [DONE]
 ```
 
-The usage chunk is sent only with `stream_options.include_usage`. With `debug: true` each content chunk has `"sasta": {"step": 12, "itl_ms": 30.7, "batch_size": 4, "top5": [{"token": " system", "p": 0.327}, ...]}` and the finish chunk has `"sasta": {"stats": {...}}`. An error after the stream has started is sent as `data: {"error": {"message": "inference failed; see server log", "type": "server_error", "param": null, "code": null}}` followed by `data: [DONE]`. Closing the connection cancels the request; its row leaves the batch at the next step.
+The usage chunk is sent only with `stream_options.include_usage`. With `debug: true` each content chunk has `"sasta": {"step": 12, "itl_ms": 30.7, "batch_size": 4, "top5": [{"token": " system", "p": 0.327}, ...]}` and the finish chunk has `"sasta": {"stats": {...}}`. An error after the stream has started is sent as `data: {"error": {"message": "inference failed; see server log", "type": "server_error", "param": null, "code": "inference_failed"}}` followed by `data: [DONE]`; the code is `shutting_down` when the server stops during the request. Closing the connection cancels the request; its row leaves the batch at the next step.
 
 ## Errors
 
@@ -98,7 +98,7 @@ Every error body has the OpenAI shape:
 
 | Status | When |
 |---|---|
-| 400 | bad body (invalid JSON, empty or blank messages, non-text content parts, values out of range, too many or too long messages), unsupported fields or tool messages (`unsupported_parameter`), `n` other than 1, prompt longer than `MAX_CONTEXT_TOKENS`, a prompt under 2 tokens, malformed `Content-Length` |
+| 400 | bad body (invalid JSON, empty or blank messages, non-text content parts, values out of range, too many or too long messages), unsupported fields or tool messages (`unsupported_parameter`), `n` other than 1, prompt of `MAX_CONTEXT_TOKENS` tokens or more, a prompt under 2 tokens, malformed `Content-Length` |
 | 401 | `SHARED_SECRET` is set and the secret is missing or wrong |
 | 404 | unknown model in `POST /v1/chat/completions` or `GET /v1/models/{id}` (`model_not_found`) |
 | 413 | body larger than `MAX_BODY_BYTES`, by header or by the bytes actually sent |

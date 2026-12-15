@@ -19,13 +19,13 @@ These run the real `Batch`, `Engine`, `BatchScheduler` and API on top of a fake 
 
 The tests set their own environment and never read `.env`, so a developer's settings (for example a `SHARED_SECRET`) do not change the result.
 
-Result on this machine (15 December 2026): 214 passed, 11 deselected (the real-model tests) in about 8 s.
+Result on this machine (15 December 2026): 222 passed, 11 deselected (the real-model tests) in about 8 s.
 
 ## 2. Real-model tests (run locally)
 
     make test-gpu
 
-These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once and run at temperature 0:
+These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once per test file and run at temperature 0:
 
 | Test | Pass bar |
 |---|---|
@@ -35,7 +35,7 @@ These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once and run at temperature 
 | Three requests, the middle one stops after 5 tokens | the other two match their solo runs |
 | The middle of three rows is cancelled after 8 tokens | it stops; the other two match their solo runs |
 | One greedy row and one row at temperature 1.2 | the greedy row matches its solo run |
-| Joining request with a cached system prompt | prefix cache hit, still matches its solo run |
+| Two requests with a cached system prompt, after the request that cached it has finished | prefix cache hit, batched together, each matches its solo run |
 | 20 sanity prompts (sums, capitals, repeat a word) alone and in batches of 8 | the expected answer appears in each |
 | `openai` client, stream and non-stream | text, finish reason and usage; streamed text equals non-streamed text |
 
@@ -59,6 +59,8 @@ All the numbers below are from files in `bench/results/`, each named next to the
     make loadtest ARGS="--url http://127.0.0.1:8080/v1"
 
     make loadtest-compare                       # one table from every file in bench/results/
+
+When `SHARED_SECRET` is set, export it in the shell first; `scripts/loadtest.py`, `scripts/prefix_cache_check.py` and the frontend scripts send it as `X-Shared-Secret`.
 
 `--url` can be given with or without `/v1`. The second `mlx_lm.server` run, for `shared-system`, used its default prompt cache instead of `--prompt-cache-size 0`; the third, for `long-burst`, used `--prompt-cache-size 0` again. The command lines were these (the port and label are only what I typed, not a result):
 
@@ -113,7 +115,7 @@ Result (`bench/results/prefix-check-20261215-053950.json`, AC power): 806 prompt
 
     cd frontend && npm test
 
-24 test files, 144 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage), the stats poller, and component tests for the token timeline, the recorded-run player, the "Measured on this Mac" panel and the error states. CI runs them after the build.
+29 test files, 155 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, and component tests for the token timeline, the recorded-run player, the "Measured on this Mac" panel and the error states. CI runs them after the build.
 
 The Checks page holds live checks that call the real server; they are not unit tests.
 

@@ -66,7 +66,7 @@ To let a gateway outside this Mac use Sasta, start a tunnel (Tailscale Funnel or
 |---|---|
 | `/health` says `"status": "error"` | The model failed to load. The `error` field only says "model failed to load; see server log"; the reason is in the server log. Usually a wrong `MODEL_ID` or no network on the first download. Fix `.env` and restart. |
 | Chat returns 503 for a long time | The model is still loading (first download) or failed; check `/health`. |
-| Many 429s | The batch and queue are full. Either the client sends more than `MAX_BATCH + MAX_QUEUE` at once (plus the requests being prefilled in that turn), or requests are long. Raise `MAX_QUEUE` carefully, or send fewer at once. |
+| Many 429s | The batch and queue are full. Either the client sends more than `MAX_BATCH + MAX_QUEUE` at once (requests being prefilled count toward `MAX_BATCH`), or requests are long. Raise `MAX_QUEUE` carefully, or send fewer at once. |
 | Answers look like nonsense after an engine change | Run `make test-gpu`; the sanity set and same-answer tests catch padding and mask mistakes. |
 | Every request in a batch fails at once | A shared decode or sampling step raised; the batch was reset on purpose (DECISIONS.md D10). The traceback is in the log next to the request ids. |
 | Tokens per second much lower than TESTING.md | Something else is using the GPU or memory bandwidth (another model, a big build, a browser playing video). Check Activity Monitor. |
