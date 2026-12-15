@@ -1,6 +1,5 @@
-fastapi
-uvicorn[standard]
-python-dotenv
-mlx-lm
-psutil
-httpx
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+python-dotenv==1.2.4
+mlx-lm==0.32.2
+httpx==0.29.0
