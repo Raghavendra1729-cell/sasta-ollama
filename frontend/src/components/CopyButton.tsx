@@ -12,7 +12,7 @@ export function CopyButton({ text }: { text: string }) {
     <button
       type="button"
       className="btn btn-quiet"
-      onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => undefined)}
+      onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined)}
     >
       {copied ? 'Copied' : 'Copy'}
     </button>
