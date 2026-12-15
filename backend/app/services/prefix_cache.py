@@ -2,7 +2,7 @@ import copy
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Optional
+from typing import Any
 
 import mlx.core as mx
 
@@ -51,7 +51,19 @@ class PrefixKVCache:
             cloned.append(new_layer)
         return cloned
 
-    def get(self, prefix_tokens: tuple[int, ...]) -> Optional[list[Any]]:
+    def has(self, prefix_tokens: tuple[int, ...]) -> bool:
+        with self._lock:
+            self._evict_expired(time.monotonic())
+            return prefix_tokens in self._store
+
+    def count_lookups(self, hit: bool, n: int) -> None:
+        with self._lock:
+            if hit:
+                self.hits += n
+            else:
+                self.misses += n
+
+    def get(self, prefix_tokens: tuple[int, ...]) -> list[Any] | None:
         with self._lock:
             now = time.monotonic()
             self._evict_expired(now)
@@ -76,7 +88,9 @@ class PrefixKVCache:
                 self._store.move_to_end(prefix_tokens)
             self._store[prefix_tokens] = (snapshot, now, nbytes)
 
-            while len(self._store) > self.max_entries or self._total_bytes() > self.max_memory_bytes:
+            while (
+                len(self._store) > self.max_entries or self._total_bytes() > self.max_memory_bytes
+            ):
                 self._store.popitem(last=False)
                 self.evictions += 1
 
