@@ -36,29 +36,9 @@ All settings come from `.env` (see `.env.example`).
 | `SHARED_SECRET` | empty | when set, every `/v1/*` call and `/metrics` need `X-Shared-Secret` or `Authorization: Bearer` |
 | `HOST`, `PORT` | 127.0.0.1, 8000 | bind address |
 
-## Running with the gateway on this Mac
+## Gateway, tunnel, monitoring
 
-A chat agent called Diablo calls my gateway project, and the gateway routes to this server as its provider `sasta`, so the path is Diablo -> gateway -> Sasta. The gateway owns keys and per-client rate limits (DECISIONS.md D13). Values for the connected setup:
-
-| Where | Value |
-|---|---|
-| Sasta `.env` | `HOST=127.0.0.1`, `PORT=8000`, `SHARED_SECRET=` (empty) or a long random string if you want the gateway to prove itself |
-| Gateway, running on the host | base URL `http://localhost:8000/v1` |
-| Gateway, running in Docker | base URL `http://host.docker.internal:8000/v1` |
-| Gateway health check | `GET http://localhost:8000/health` (or the `host.docker.internal` form); healthy when `status` is `ok` and `model_loaded` is true |
-| Model id the gateway sends | `mlx-community/Qwen2.5-3B-Instruct-4bit` (or leave `model` out); any other value gets 404 |
-| Secret, if set | `X-Shared-Secret: <SHARED_SECRET>` or `Authorization: Bearer <SHARED_SECRET>` (an OpenAI client's `api_key`) |
-| Request id | send `X-Request-Id`; Sasta logs it on every line and echoes it back |
-
-I checked on this Mac that a Docker container reaches a server bound to `127.0.0.1` through `host.docker.internal` (Docker Desktop forwards it), so Sasta does not need to bind to `0.0.0.0`. If you do bind to a non-loopback address, set `SHARED_SECRET`; the server logs a warning at start when it is bound publicly without one.
-
-`/health` is cheap: it reads a few counters under a short lock and never waits for the GPU thread, so the gateway's poll keeps working while a batch is decoding. The OpenAI `user` and `metadata` fields are ignored. Fields that would change the answer and that I do not implement (`response_format` other than text, `tools`, `logprobs`, `seed`, penalties, `logit_bias`) get a 400 with code `unsupported_parameter`, so the gateway can send that request to another provider.
-
-When Sasta is busy it answers 429 with `Retry-After: 2`; the gateway should treat that as "try the next provider". When it is stopped, the health check fails and the gateway skips it.
-
-## Next step, not built: a tunnel
-
-To let a gateway outside this Mac use Sasta, start a tunnel (Tailscale Funnel or Cloudflare Tunnel) to port 8000, set `SHARED_SECRET`, and give the gateway the tunnel URL and the secret. Never open a tunnel without the secret.
+See [DEPLOY.md](DEPLOY.md).
 
 ## When something breaks
 
