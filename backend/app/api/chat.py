@@ -1,112 +1,153 @@
 import asyncio
-import json
 import time
-import uuid
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from app.config import settings
+from app.api.deps import Scheduler, require_shared_secret
+from app.api.sse import SSE_DONE, sse, sse_error
+from app.api.validation import check_request
+from app.errors import ApiError
+from app.logging_setup import request_id_var
 from app.schemas.chat import ChatRequest
-from app.services.scheduler import QueueFullError
+from app.services.completions import CompletionFormat, build_gen_request
+from app.services.scheduler import (
+    ContextTooLongError,
+    DoneEvent,
+    ErrorEvent,
+    PromptTooShortError,
+    QueueFullError,
+    SchedulerShutDownError,
+    TokenEvent,
+)
 
-router = APIRouter(tags=["Inference"])
+router = APIRouter(prefix="/v1", tags=["Inference"], dependencies=[Depends(require_shared_secret)])
 
 
-async def _next_event_or_cancel(
-    out_queue: asyncio.Queue,
-    request: Request,
-    cancel_event,
-) -> dict | None:
-    while True:
+DISCONNECT_CHECK_S = 0.25
+
+
+class EventReader:
+    def __init__(self, out_queue: asyncio.Queue, request: Request, cancel_event) -> None:
+        self._queue = out_queue
+        self._request = request
+        self._cancel = cancel_event
+        self._last_check = time.monotonic()
+
+    async def next_events(self) -> list[TokenEvent | DoneEvent | ErrorEvent] | None:
+        """Every event that is ready (at least one), or None once the client has gone away."""
+        while True:
+            now = time.monotonic()
+            if now - self._last_check >= DISCONNECT_CHECK_S:
+                self._last_check = now
+                if await self._request.is_disconnected():
+                    self._cancel.set()
+                    return None
+            remaining = DISCONNECT_CHECK_S - (time.monotonic() - self._last_check)
+            if self._queue.empty():
+                try:
+                    async with asyncio.timeout(max(remaining, 0.001)):
+                        ready = [await self._queue.get()]
+                except TimeoutError:
+                    continue
+            else:
+                ready = [self._queue.get_nowait()]
+            while True:
+                try:
+                    ready.append(self._queue.get_nowait())
+                except asyncio.QueueEmpty:
+                    return ready
+
+
+def make_emit(loop: asyncio.AbstractEventLoop, out_queue: asyncio.Queue):
+    def emit(event) -> None:
         try:
-            return await asyncio.wait_for(out_queue.get(), timeout=0.25)
-        except asyncio.TimeoutError:
-            if await request.is_disconnected():
-                cancel_event.set()
-                return None
+            loop.call_soon_threadsafe(out_queue.put_nowait, event)
+        except RuntimeError:
+            pass
+
+    return emit
 
 
-@router.post("/v1/chat/completions")
-async def chat_completions(req: ChatRequest, request: Request):
-    scheduler = request.app.state.scheduler
-    metrics_service = request.app.state.metrics
+def api_error(problem: Exception | ErrorEvent) -> ApiError:
+    """The HTTP error for a scheduler exception or for the error event of a failed request."""
+    message = str(problem) if isinstance(problem, Exception) else problem.message
+    if isinstance(problem, QueueFullError):
+        return ApiError(429, message, code="queue_full", headers={"Retry-After": "2"})
+    if isinstance(problem, SchedulerShutDownError):
+        return ApiError(503, message, code="shutting_down")
+    if isinstance(problem, ContextTooLongError):
+        return ApiError(400, message, param="messages", code="context_length_exceeded")
+    if isinstance(problem, PromptTooShortError):
+        return ApiError(400, message, param="messages")
+    if isinstance(problem, ErrorEvent):
+        status = 503 if problem.code == "shutting_down" else 500
+        return ApiError(status, message, code=problem.code)
+    raise problem
 
-    params = {
-        "messages": [m.model_dump() for m in req.messages],
-        "max_tokens": req.max_tokens,
-        "temperature": req.temperature,
-        "top_k": req.top_k,
-        "top_p": req.top_p,
-        "use_prefix_cache": req.use_prefix_cache,
-    }
+
+@router.post("/chat/completions")
+async def chat_completions(req: ChatRequest, request: Request, scheduler: Scheduler):
+    settings = request.app.state.settings
+    model_id = settings.model_id
+    check_request(req, settings)
+    try:
+        scheduler.check_admission()
+    except (QueueFullError, SchedulerShutDownError) as exc:
+        raise api_error(exc) from exc
 
     loop = asyncio.get_running_loop()
+    out_queue: asyncio.Queue = asyncio.Queue()
+    gen_request = await asyncio.to_thread(
+        build_gen_request,
+        scheduler.engine,
+        req,
+        request_id_var.get(),
+        make_emit(loop, out_queue),
+    )
+    cancel_event = gen_request.cancel
+    events = EventReader(out_queue, request, cancel_event)
     try:
-        out_queue, cancel_event = scheduler.submit(params, loop)
-    except QueueFullError as exc:
-        raise HTTPException(
-            status_code=429,
-            detail=str(exc),
-            headers={"Retry-After": "2"},
-        ) from exc
+        scheduler.submit(gen_request)
+    except (
+        QueueFullError,
+        SchedulerShutDownError,
+        ContextTooLongError,
+        PromptTooShortError,
+    ) as exc:
+        raise api_error(exc) from exc
 
-    req_id = f"chatcmpl-{uuid.uuid4().hex[:10]}"
-    created = int(time.time())
+    fmt = CompletionFormat(model_id, scheduler.engine.tokenizer, req.debug)
 
     if req.stream:
 
         async def event_stream():
-            stream_done = False
             try:
+                yield sse(fmt.role_chunk())
                 while True:
-                    event = await _next_event_or_cancel(out_queue, request, cancel_event)
-                    if event is None:
-                        stream_done = True
-                        break
-                    if "error" in event:
-                        yield f"data: {json.dumps({'error': event['error']})}\n\n"
-                        break
-
-                    if event["finish_reason"] is not None:
-                        if event["stats"]:
-                            metrics_service.record(event["stats"])
-                        chunk = {
-                            "id": req_id,
-                            "object": "chat.completion.chunk",
-                            "created": created,
-                            "model": settings.model_id,
-                            "choices": [
-                                {"index": 0, "delta": {}, "finish_reason": event["finish_reason"]}
-                            ],
-                            "stats": event["stats"],
-                        }
-                        yield f"data: {json.dumps(chunk)}\n\n"
-                    else:
-                        chunk = {
-                            "id": req_id,
-                            "object": "chat.completion.chunk",
-                            "created": created,
-                            "model": settings.model_id,
-                            "choices": [
-                                {
-                                    "index": 0,
-                                    "delta": {"content": event["text"]},
-                                    "finish_reason": None,
-                                }
-                            ],
-                            "itl_ms": event.get("itl_ms", 0.0),
-                            "top_candidates": event["top_candidates"],
-                        }
-                        yield f"data: {json.dumps(chunk)}\n\n"
-
-                yield "data: [DONE]\n\n"
-            except asyncio.CancelledError:
-                cancel_event.set()
-                raise
+                    ready_events = await events.next_events()
+                    if ready_events is None:
+                        return
+                    out: list[str] = []
+                    for event in ready_events:
+                        if isinstance(event, ErrorEvent):
+                            out += [sse_error(event.message, event.code), SSE_DONE]
+                        elif isinstance(event, DoneEvent):
+                            out.append(sse(fmt.finish_chunk(event)))
+                            if req.include_usage:
+                                out.append(sse(fmt.usage_chunk(event)))
+                            out.append(SSE_DONE)
+                        else:
+                            chunk = fmt.token_chunk(event)
+                            if chunk is not None:
+                                out.append(sse(chunk))
+                        if isinstance(event, ErrorEvent | DoneEvent):
+                            yield "".join(out)
+                            return
+                    yield "".join(out)
             finally:
-                if not stream_done:
-                    cancel_event.set()
+                # harmless after a normal finish; stops the GPU work if the client went away
+                cancel_event.set()
 
         return StreamingResponse(
             event_stream(),
@@ -114,45 +155,17 @@ async def chat_completions(req: ChatRequest, request: Request):
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    chunks: list[str] = []
-    finish_reason = "stop"
-    stats = {}
-    stream_done = False
-
+    pieces: list[str] = []
     try:
         while True:
-            event = await _next_event_or_cancel(out_queue, request, cancel_event)
-            if event is None:
-                stream_done = True
-                break
-            if "error" in event:
-                raise HTTPException(status_code=500, detail=event["error"])
-            if event["text"]:
-                chunks.append(event["text"])
-            if event["finish_reason"] is not None:
-                finish_reason = event["finish_reason"]
-                stats = event["stats"] or {}
-    except asyncio.CancelledError:
-        cancel_event.set()
-        raise
+            ready_events = await events.next_events()
+            if ready_events is None:
+                raise ApiError(499, "client disconnected")
+            for event in ready_events:
+                if isinstance(event, ErrorEvent):
+                    raise api_error(event)
+                if isinstance(event, DoneEvent):
+                    return fmt.completion("".join(pieces), event)
+                pieces.append(event.text)
     finally:
-        if not stream_done:
-            cancel_event.set()
-
-    if stats:
-        metrics_service.record(stats)
-
-    return {
-        "id": req_id,
-        "object": "chat.completion",
-        "created": created,
-        "model": settings.model_id,
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": "".join(chunks)},
-                "finish_reason": finish_reason,
-            }
-        ],
-        "stats": stats,
-    }
+        cancel_event.set()
