@@ -1,0 +1,39 @@
+groups:
+  - name: sasta
+    rules:
+      - alert: SastaDown
+        expr: up{job="sasta"} == 0
+        for: 1m
+        annotations:
+          summary: Prometheus cannot scrape Sasta Ollama (stopped, wrong secret, or network).
+
+      - alert: SastaModelNotLoaded
+        expr: sasta_model_loaded == 0
+        for: 3m
+        annotations:
+          summary: The server is up but the model is not loaded; every request gets 503.
+
+      - alert: SastaRejectingRequests
+        expr: increase(sasta_rejected_requests_total[5m]) > 0
+        for: 1m
+        annotations:
+          summary: Clients are getting 429 ({{ $labels.reason }}); the batch and the queue are full.
+
+      - alert: SastaQueueFull
+        expr: sasta_waiting_requests >= sasta_queue_limit
+        for: 1m
+        annotations:
+          summary: The queue is at its limit, so the next request gets 429.
+
+      - alert: SastaActiveButNoTokens
+        expr: sasta_active_requests > 0 and rate(sasta_tokens_generated_total[2m]) == 0
+        for: 2m
+        annotations:
+          summary: Requests are in the batch but no tokens are being generated; the GPU loop may be stuck.
+
+      # Edit the number: 8e9 is 8 GB. Set it to what you can spare on this Mac.
+      - alert: SastaMemoryHigh
+        expr: sasta_memory_bytes > 8e9
+        for: 5m
+        annotations:
+          summary: MLX active memory has been above the threshold set in alerts.yml for 5 minutes.

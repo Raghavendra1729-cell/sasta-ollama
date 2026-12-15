@@ -1,0 +1,24 @@
+# Prometheus scrape config for Sasta Ollama.
+# Run it on the Mac:   prometheus --config.file=monitoring/prometheus.yml
+# Run it in Docker:    use the host.docker.internal target below instead of 127.0.0.1.
+# Rules (alerts.yml) are read from the same folder as this file.
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: sasta
+    metrics_path: /metrics
+    scrape_timeout: 5s
+    # Only when SHARED_SECRET is set in .env. Put the secret alone on one line in
+    # monitoring/sasta_token (git ignores it), then remove the # signs on the next three lines.
+    # authorization:
+    #   type: Bearer
+    #   credentials_file: sasta_token
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+        # Prometheus in Docker: replace the line above with
+        # - targets: ["host.docker.internal:8000"]

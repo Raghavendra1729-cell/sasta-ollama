@@ -133,4 +133,4 @@ Empties the prefix cache. Used by the UI's cache test.
 
 ## GET /metrics
 
-Needs the secret when `SHARED_SECRET` is set (Prometheus can send it as a bearer token). Prometheus text: `sasta_requests_total{status=...}`, `sasta_tokens_generated_total`, `sasta_active_requests`, `sasta_waiting_requests`, `sasta_ttft_seconds` (histogram), `sasta_memory_bytes`.
+Needs the secret when `SHARED_SECRET` is set (Prometheus can send it as a bearer token). It answers 200 even while the model is loading or failed to load; then it holds only `sasta_build_info` and `sasta_model_loaded 0`. Once loaded it also has `sasta_requests_total{status=...}`, `sasta_rejected_requests_total{reason="queue_full"}`, `sasta_tokens_generated_total`, `sasta_active_requests`, `sasta_waiting_requests`, `sasta_max_batch`, `sasta_queue_limit`, `sasta_ttft_seconds` and `sasta_inter_token_seconds` (histograms), `sasta_prompt_tokens_prefilled_total`, `sasta_prompt_tokens_cached_total`, `sasta_prefix_cache_hits_total`, `sasta_prefix_cache_misses_total`, `sasta_prefix_cache_entries`, `sasta_prefix_cache_bytes` and `sasta_memory_bytes`. The table with types and meaning is in [DEPLOY.md](DEPLOY.md).

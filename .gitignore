@@ -43,3 +43,6 @@ build-status.md
 morning-summary.md
 notes.local/
 scratch/
+
+# monitoring secrets
+monitoring/*_token

@@ -98,7 +98,7 @@ A request goes through the route (`api/chat.py`), which answers 400, 404, 413 or
 - [Requirements](docs/REQUIREMENTS.md): what I set out to build and how each point is checked.
 - [Testing](docs/TESTING.md): the tests and the load test method.
 - [API](docs/API.md) and [Runbook](docs/RUNBOOK.md): fields, settings, and what to do when something breaks.
-- [Deploy and monitor](docs/DEPLOY.md): how it runs on this Mac, behind my gateway, the tunnel idea, Trivy, Prometheus and Grafana.
+- [Deploy and monitor](docs/DEPLOY.md): how it runs on this Mac, behind my gateway, the tunnel idea, Trivy, and the Prometheus and Grafana files in `monitoring/`.
 - [Incidents](docs/incidents.md): what went wrong and what I changed.
 
 ## Tests
