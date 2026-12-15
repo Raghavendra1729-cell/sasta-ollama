@@ -2,6 +2,21 @@
 
 Base URL `http://127.0.0.1:8000`. The chat endpoint follows the OpenAI chat completions format, so the official `openai` client works with `base_url="http://127.0.0.1:8000/v1"` and any `api_key`. The key is only checked when `SHARED_SECRET` is set; then pass the secret as `api_key`.
 
+The same request with the official client:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="unused")
+reply = client.chat.completions.create(
+    model="mlx-community/Qwen2.5-3B-Instruct-4bit",
+    messages=[{"role": "user", "content": "In one sentence, what is a KV cache?"}],
+    max_tokens=60,
+    temperature=0,
+)
+print(reply.choices[0].message.content)
+```
+
 Headers, all optional:
 
 | Header | Meaning |

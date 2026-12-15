@@ -38,7 +38,7 @@ All settings come from `.env` (see `.env.example`).
 
 ## Running with the gateway on this Mac
 
-The gateway project calls Sasta as an OpenAI provider. Values for the connected setup:
+A chat agent called Diablo calls my gateway project, and the gateway routes to this server as its provider `sasta`, so the path is Diablo -> gateway -> Sasta. The gateway owns keys and per-client rate limits (DECISIONS.md D13). Values for the connected setup:
 
 | Where | Value |
 |---|---|

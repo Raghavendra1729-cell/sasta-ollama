@@ -1,82 +1,46 @@
 # Sasta Ollama
 
-A small LLM inference server for Apple Silicon. I wrote it to understand what happens inside tools like Ollama and vLLM, and in particular how one GPU can serve several users at the same time.
+A small LLM inference server for Apple Silicon. I wrote it to see how one GPU can serve several users at once, and what tools like Ollama and vLLM do inside.
 
-It runs `mlx-community/Qwen2.5-3B-Instruct-4bit` on the Mac's GPU through MLX. The model code is mlx-lm's; the serving part is mine: the prefill and decode loop, my own batch KV cache, a prefix cache for repeated system prompts, and continuous batching, where requests join and leave a running batch while it decodes. It speaks the OpenAI chat completions format, so the official `openai` client works by changing the base URL. A React UI on the same port shows every token with its top-5 candidates and shows the batch filling and emptying live.
+It runs `mlx-community/Qwen2.5-3B-Instruct-4bit` through MLX and speaks the OpenAI chat completions format, so the official `openai` client works by changing the base URL. The model code is mlx-lm's; the serving part is mine: the prefill and decode loop, a batch KV cache, a prefix cache for repeated system prompts, and continuous batching (requests join and leave a running batch while it decodes).
 
-## How a request flows
+![The Playground after a reply](docs/images/playground.png)
 
-```
-client (curl, openai client, gateway, UI)
-   |  POST /v1/chat/completions
-   v
-api/chat.py               route: validate, answer 400 / 404 / 413 / 429 before any GPU work
-   |
-services/completions.py   chat template, tokenize in a worker thread, build the request
-   |
-services/scheduler.py     bounded queue -> one GPU thread running one loop:
-   |                        admit -> prefill (engine.py, prefix_cache.py)
-   |                        -> one decode step for every row (batch.py, sampler.py)
-   v
-token events -> route -> JSON or SSE back to the client
-```
+*The Playground just after a real reply: the output on the left, and on the right each decode step with the five candidate tokens the model weighed and how long the step took.*
 
-The long version, with the batch cache layout, is in [docs/DESIGN.md](docs/DESIGN.md).
+## Run it
 
-## What you need
-
-- An Apple Silicon Mac (I use an M2 MacBook Air with 16 GB)
-- Python 3.13 and Node 24
-- Network on the first start: the model (about 1.75 GB) downloads to `~/.cache/huggingface`
-
-## Start it
+An Apple Silicon Mac, Python 3.13 and Node 24. I use an M2 MacBook Air with 16 GB. The first start downloads the model (about 1.75 GB) to `~/.cache/huggingface`.
 
     make setup    # creates .env and .venv, installs the packages, builds the UI
     make start    # API and UI on http://127.0.0.1:8000
+    curl -s http://127.0.0.1:8000/health    # chat calls get a 503 until this says "model_loaded":true
 
-The server answers right away and loads the model in the background. Chat calls get a 503 until `curl http://127.0.0.1:8000/health` says `"model_loaded":true`.
-
-## Use it
-
-One request, from a second terminal:
+The server answers right away and loads the model in the background. Then open http://127.0.0.1:8000 for the UI, or send one request from a second terminal:
 
     curl -s http://127.0.0.1:8000/v1/chat/completions \
       -H "Content-Type: application/json" \
       -d '{"messages":[{"role":"user","content":"In one sentence, what is a KV cache?"}],"max_tokens":60,"temperature":0}'
 
-What it printed on my Mac:
+The answer is the 3B model's and not a good one; the point is the shape. Settings are in `.env`; [docs/RUNBOOK.md](docs/RUNBOOK.md) lists them. Every field and error, and the same request with the `openai` Python client, is in [docs/API.md](docs/API.md). A request with a field I do not implement, like `tools`, gets a 400 that names the field instead of being ignored.
 
-    {"id":"chatcmpl-f88bd60e98fb495ba9c5f884","object":"chat.completion","created":1797294618,"model":"mlx-community/Qwen2.5-3B-Instruct-4bit","choices":[{"index":0,"message":{"role":"assistant","content":"A KV cache is a data structure that stores key-value pairs for fast access, where both keys and values can be arbitrary data structures or objects."},"finish_reason":"stop"}],"usage":{"prompt_tokens":39,"completion_tokens":29,"total_tokens":68}}
+## What the UI shows
 
-The answer is the 3B model's and not a good one; the point is the shape. The same request with the official client:
+![The Load view after one user finished three requests](docs/images/load-view.png)
 
-```python
-from openai import OpenAI
+*The Load view after one user ran 3 requests from the browser: each bar is one request in its slot, first reading the prompt (orange), then writing tokens (blue), ending in "N+ tok".*
 
-client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="unused")
-reply = client.chat.completions.create(
-    model="mlx-community/Qwen2.5-3B-Instruct-4bit",
-    messages=[{"role": "user", "content": "In one sentence, what is a KV cache?"}],
-    max_tokens=60,
-    temperature=0,
-)
-print(reply.choices[0].message.content)
-```
+![The measured results panel](docs/images/measured.png)
 
-Open http://127.0.0.1:8000 for the UI: Playground (click a word to see the other tokens the model considered), Load (the batch live) and Checks. Settings are in `.env`; [docs/RUNBOOK.md](docs/RUNBOOK.md) lists them and [docs/API.md](docs/API.md) has every field and error. A request with a field I do not implement, like `tools`, gets a 400 that names the field instead of being ignored.
+*The "Measured on this Mac" panel. It reads the files in `bench/results/` when the UI is built, so the bars are the numbers in the table below.*
 
-## Run the tests
+![A recorded 8-user run played back](docs/images/recorded-run.png)
 
-    make lint        # ruff
-    make test        # CPU tests on a fake model, no weights needed (what CI runs)
-    make test-gpu    # real-model tests: same answer alone and in a batch, join, leave, cancel, openai client
-    cd frontend && npm test && npm run build
+*A recorded run with batching off and 8 users played back, marked "Not live": one slot, seven requests waiting.*
 
-Stop the server before `make test-gpu`; two processes would share the GPU. What each test checks is in [docs/TESTING.md](docs/TESTING.md).
+![The Playground on a phone](docs/images/phone.png)
 
-## How it connects to my other two projects
-
-A chat agent called Diablo calls my gateway project, and the gateway routes to this server as its provider `sasta`. The request path is Diablo -> gateway -> Sasta. The gateway owns keys and per-client rate limits. Sasta only limits what protects this Mac (batch size, queue length, context and body size) and answers 429 with `Retry-After` when its queue is full, so the gateway can try another provider. The settings I use for that, including the Docker case, are in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+*The same Playground at 390 px wide.*
 
 ## Measured results
 
@@ -110,7 +74,7 @@ What these files show:
 - **Where this server is ahead of `mlx_lm.server`.** Total tokens/sec is higher at every user count in the `distinct` and `shared-system` scenarios (1.7x at 8 users in `distinct`, 1.14x in `shared-system`). Median time to first token is lower at every user count too, by only 21 and 15 ms at 1 and 2 users in `distinct`. At 8 users in `distinct` the longest pause between two streamed chunks was 1357 ms against 2857 ms.
 - **Where `mlx_lm.server` is ahead.** The longest pause between chunks at 2 and 4 users in `distinct`: 71 and 86 ms against my 237 and 793 ms. Most likely a request joining my batch pauses the running ones while its prompt is read; I did not isolate it. At 1 user in `distinct` its longest pause is 27 ms against my 31, and at 2 and 4 users in `shared-system` the pauses are about even (298 against 316, 320 against 327). At 8 users in `shared-system` I am ahead (516 ms against its 648). Total tokens/sec and median time to first token are better on my side everywhere in `distinct` and `shared-system` (not in `long-burst`, below).
 - **`mlx_lm.server` at 8 users.** It returned `ConnectError` for 1 or 2 of the 24 requests in 4 of its 6 runs at 8 users (the `shared-system` row above is 22 of 24 ok), and my server had no errors in any run. Those requests are left out of its numbers. I do not know the cause.
-- **Long prompts are slow.** The `long-burst` scenario sends 5, then 8, prompts of about 2,300 tokens at once with 64 max tokens, in both servers, medians of 3 runs at 5 and 8 users. Mine is batching on (`sasta-batching-on-long-burst-20261215-053859.json`, measured 05:38); `mlx_lm.server` is run with `--prompt-cache-size 0` (`mlx-lm-server-long-burst-20261215-084206.json`, measured 08:42, about three hours later, so the Mac's state may differ). Total tokens/sec: mine 7.8 and 5.4, `mlx_lm.server` 7.3 and 6.5. Median time to first token: mine 20.5 s and 44.2 s, `mlx_lm.server` 37.6 s and 54.1 s. Longest time to first token: mine 34.6 s and 85.3 s, `mlx_lm.server` 37.6 s and 54.1 s. Longest pause between two streamed chunks: mine 1480 ms and 2570 ms, `mlx_lm.server` 74 ms and 92 ms. Errors: none from mine; none from `mlx_lm.server` at 5 users, but at 8 users it had `ConnectError` on 1 of 8 requests in run 1 and 2 of 8 in run 3 (3 of 24 in all, 2 in the median run, which is the one the numbers above come from); run 2 had none. So total tokens/sec at 5 users is about even (7.8 against 7.3, and the ranges of the runs overlap); I am ahead on median time to first token at both, and on the longest wait at 5 users (by 3 s); `mlx_lm.server` is ahead on total tokens/sec at 8 users, on the longest wait at 8 users and on pauses between chunks at both. The 8-user total tokens/sec ranges of the 3 runs are 5.1 to 6.4 for mine and 6.4 to 7.7 for `mlx_lm.server`, and at 5 users they overlap (7.4 to 8.3 and 7.1 to 7.5). Mine had one 8-user run with a pause of 7.1 s; I do not know why.
+- **Long prompts are slow.** The `long-burst` scenario sends 5, then 8, prompts of about 2,300 tokens at once with 64 max tokens, medians of 3 runs. Total tokens/sec: mine 7.8 and 5.4, `mlx_lm.server` 7.3 and 6.5. Median time to first token: mine 20.5 s and 44.2 s, `mlx_lm.server` 37.6 s and 54.1 s. Longest pause between two streamed chunks: mine 1480 ms and 2570 ms, `mlx_lm.server` 74 ms and 92 ms. At 5 users total tokens/sec is about even; at 8 users `mlx_lm.server` is ahead on total tokens/sec, on the longest wait and on pauses. The two files were measured about three hours apart, and `mlx_lm.server` had `ConnectError` on 3 of 24 requests at 8 users. Mine had one 8-user run with a pause of 7.1 s; I do not know why. The full comparison, with the ranges of the 3 runs, is in [docs/TESTING.md](docs/TESTING.md).
 - **Prefix cache.** With an 806-token system prompt, time to first token was 2396.6 ms cold and a median of 117.0 ms warm (4 warm requests, identical answers) ([file](bench/results/prefix-check-20261215-053950.json)).
 - **Memory.** The most active memory sampled from `/v1/stats` was, over all individual runs of my server, 1.77 to 2.33 GB in the `distinct` and `shared-system` files and 2.76 to 3.08 GB in `long-burst`. `mlx_lm.server` has no memory figure because the stats endpoint is mine.
 
@@ -121,8 +85,22 @@ What these files show:
 - First come, first served: a long answer holds its batch slot until it ends, and a long prompt pauses the running requests while it is read.
 - One model, one Mac, not hosted anywhere. There is no tunnel for a gateway outside this Mac (the idea is in the runbook).
 - `tools`, `response_format`, `logprobs`, `n > 1` and similar fields are not implemented (400).
-- The UI has unit and component tests but no browser-level test.
+- The UI has unit and component tests but no automated browser test. I checked it by hand in a real browser, and the screenshots above come from that.
 
-## Docs
+## How it works
 
-[Requirements](docs/REQUIREMENTS.md) · [Design](docs/DESIGN.md) · [Decisions](docs/DECISIONS.md) · [API](docs/API.md) · [Testing](docs/TESTING.md) · [Runbook](docs/RUNBOOK.md) · [Incidents](docs/incidents.md)
+A request goes through the route (`api/chat.py`), which answers 400, 404, 413 or 429 before any GPU work. The prompt is tokenized in a worker thread. One GPU thread then runs a single loop: admit waiting requests, prefill them, and take one decode step for every row of the batch. Tokens go back to the client as JSON or SSE.
+
+- [Design](docs/DESIGN.md): the loop, the batch cache layout, the prefix cache, failure handling.
+- [Decisions](docs/DECISIONS.md): each choice, what I did not pick, and why.
+- [Requirements](docs/REQUIREMENTS.md): what I set out to build and how each point is checked.
+- [Testing](docs/TESTING.md): the tests and the load test method.
+- [API](docs/API.md) and [Runbook](docs/RUNBOOK.md): fields, settings, and how this server sits behind my gateway.
+- [Incidents](docs/incidents.md): what went wrong and what I changed.
+
+## Tests
+
+    make lint        # ruff
+    make test        # CPU tests on a fake model, no weights needed (what CI runs)
+    make test-gpu    # real-model tests; stop the server first, two processes would share the GPU
+    cd frontend && npm test && npm run build

@@ -127,4 +127,4 @@ Prefill runs every prompt token except the last and evaluates only the KV cache,
 - `long-burst` on both servers in one session; the two files are three hours apart and one session per server, 3 runs each.
 - Temperature of the chip, so the drop of batching off at 8 users is unexplained.
 - Anything on battery power, on another Mac, or with another model.
-- The UI in a real browser; only its unit and component tests run.
+- The UI in an automated browser test; only its unit and component tests run. I opened it in a real browser by hand and took the screenshots in the README from it.
