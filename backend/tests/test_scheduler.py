@@ -1419,6 +1419,54 @@ def expire_prefixes(cache):
     cache.ttl_seconds = ttl
 
 
+class Requeue:
+    """Three requests that share a cached prefix, on a manual scheduler. The prefix expires
+    right after the first group is formed (after every group with always=True), so that group
+    no longer fits one chunk and goes back to the queue. `taken` lists the ids of each group
+    the scheduler formed, in order."""
+
+    def __init__(self, monkeypatch, prefix_len=10, chunk=16, always=False):
+        self.model = FakeModel()
+        self.engine = make_engine(self.model, chunk=chunk)
+        self.cache = self.engine.prefix_cache
+        self.scheduler = manual_scheduler(engine=self.engine, max_batch=8)
+        self.chunk = chunk
+        prefix = list(range(1, prefix_len + 1))
+        seed, seed_sink = request("seed", 2, ids=[*prefix, 30, 31], prefix_len=prefix_len)
+        self.scheduler.submit(seed)
+        run_turns(self.scheduler, [seed_sink])
+        self.model.prefill_shapes.clear()
+        self.taken = []
+        take_group = self.scheduler._take_group
+
+        def take_then_expire():
+            group = take_group()
+            if always or not self.taken:
+                expire_prefixes(self.cache)
+            self.taken.append([r.id for r in group])
+            return group
+
+        monkeypatch.setattr(self.scheduler, "_take_group", take_then_expire)
+        self.pairs = {
+            name: request(name, 4, ids=[*prefix, 40 + i, 50 + i], prefix_len=prefix_len)
+            for i, name in enumerate("abc")
+        }
+        for req, _ in self.pairs.values():
+            self.scheduler.submit(req)
+
+    def waiting(self):
+        return [r.id for r in self.scheduler._waiting]
+
+    def finish(self, *extra_sinks):
+        run_turns(self.scheduler, [sink for _, sink in self.pairs.values()] + list(extra_sinks))
+
+    def assert_exact(self, *names):
+        for name in names:
+            req, sink = self.pairs[name]
+            assert sink.done.finish_reason == "length"
+            assert sink.tokens == reference_ids(req.prompt_ids, 4)
+
+
 def test_prefix_expiring_during_the_group_lookup_counts_each_request_once(monkeypatch):
     model = FakeModel()
     engine = make_engine(model, chunk=16)
@@ -1459,3 +1507,69 @@ def test_prefix_expiring_during_the_group_lookup_counts_each_request_once(monkey
     assert model.prefill_shapes == [(3, 1)]
     for req, sink in pairs:
         assert sink.tokens == reference_ids(req.prompt_ids, 4)
+
+
+def test_request_cancelled_while_its_group_is_requeued_is_never_prefilled(monkeypatch):
+    run = Requeue(monkeypatch)
+    run.scheduler._turn()
+    assert run.waiting() == ["a", "b", "c"]
+    assert run.model.prefill_shapes == []
+    cancelled, cancelled_sink = run.pairs["b"]
+    cancelled.cancel.set()
+    run.finish()
+    assert run.taken == [["a", "b", "c"], ["a"], ["c"]]
+    assert run.model.prefill_shapes == [(1, 10), (1, 1), (1, 1)]
+    assert cancelled_sink.done.finish_reason == "cancelled"
+    assert cancelled_sink.tokens == []
+    assert cancelled.prefill.cache is None and cancelled.prefill.pos == 0
+    assert run.scheduler.stats()["totals"]["cancelled"] == 1
+    run.assert_exact("a", "c")
+
+
+def test_later_arrival_does_not_overtake_a_requeued_group(monkeypatch):
+    run = Requeue(monkeypatch)
+    late, late_sink = request("late", 4)
+    run.scheduler.submit(late)
+    run.scheduler._turn()
+    assert run.waiting() == ["a", "b", "c", "late"]
+    run.finish(late_sink)
+    assert run.taken == [["a", "b", "c"], ["a"], ["b", "c"], ["late"]]
+    admitted = [run.pairs[name][0].timing.t_admitted for name in "abc"]
+    assert admitted == sorted(admitted) and admitted[-1] <= late.timing.t_admitted
+    run.assert_exact("a", "b", "c")
+    assert late_sink.tokens == reference_tokens("late", 4)
+
+
+def test_group_that_can_never_fit_one_chunk_ends_with_each_prompt_prefilled_alone(monkeypatch):
+    run = Requeue(monkeypatch, prefix_len=20, always=True)
+    run.finish()
+    assert run.taken == [["a", "b", "c"], ["a"], ["b", "c"], ["b"], ["c"]]
+    assert run.model.prefill_shapes == [(1, 16), (1, 4), (1, 1)] * 3
+    assert run.waiting() == []
+    run.assert_exact("a", "b", "c")
+
+
+def test_stats_while_a_group_is_requeued_and_after_it_finishes(monkeypatch):
+    run = Requeue(monkeypatch)
+    run.scheduler._turn()
+    stats = run.scheduler.stats()
+    assert (stats["waiting"], stats["active"], stats["prefilling"]) == (3, 0, False)
+    assert stats["rows"] == []
+    assert stats["totals"]["requests"] == 4 and stats["totals"]["completed"] == 1
+
+    run.scheduler._turn()
+    stats = run.scheduler.stats()
+    assert (stats["waiting"], stats["active"], stats["prefilling"]) == (2, 0, True)
+    assert [(r["id"], r["state"]) for r in stats["rows"]] == [("a", "prefill")]
+
+    run.finish()
+    stats = run.scheduler.stats()
+    assert (stats["waiting"], stats["active"], stats["prefilling"]) == (0, 0, False)
+    assert stats["rows"] == []
+    totals = stats["totals"]
+    assert (totals["requests"], totals["completed"]) == (4, 4)
+    assert (totals["cancelled"], totals["errors"]) == (0, 0)
+    assert totals["tokens_generated"] == 2 + 3 * 4
+    cache = run.cache.stats()
+    assert (cache["hits"], cache["misses"]) == (2, 2)
+    run.assert_exact("a", "b", "c")
