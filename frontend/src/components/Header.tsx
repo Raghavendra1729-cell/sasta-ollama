@@ -1,111 +1,94 @@
-import React, { useRef } from 'react';
-import { HealthResponse, ViewId } from '../types';
-import { formatModelLabel } from '../utils';
+import { memo, useRef } from 'react';
+import type { ServerStatus } from '../hooks/useServerStats';
+import { modelLabel, one } from '../lib/format';
 
-interface HeaderProps {
-  activeView: ViewId;
-  onSelectView: (view: ViewId) => void;
-  connected: boolean;
-  health: HealthResponse | null;
-  modelName: string | null;
-}
+export type ViewId = 'playground' | 'load' | 'checks';
 
-const NAV_ITEMS: Array<{ id: ViewId; label: string }> = [
+const TABS: Array<{ id: ViewId; label: string }> = [
   { id: 'playground', label: 'Playground' },
-  { id: 'tests', label: 'Tests' },
+  { id: 'load', label: 'Load' },
+  { id: 'checks', label: 'Checks' },
 ];
 
-export const Header: React.FC<HeaderProps> = ({
-  activeView,
-  onSelectView,
-  connected,
-  health,
-  modelName,
-}) => {
+const STATUS_TEXT = {
+  ready: 'Ready',
+  loading: 'Loading model',
+  error: 'Model failed to load',
+  unreachable: 'Unreachable',
+  'needs-secret': 'Needs secret',
+} as const;
+
+interface HeaderProps {
+  view: ViewId;
+  onSelect: (view: ViewId) => void;
+  status: ServerStatus;
+  model: string | null;
+  tokensPerSec: number | null;
+  active: number | null;
+  maxBatch: number | null;
+}
+
+export const Header = memo(function Header({ view, onSelect, status, model: modelId, tokensPerSec, active, maxBatch }: HeaderProps) {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const shortModel = formatModelLabel(modelName ?? health?.model);
+  const model = modelLabel(modelId);
 
-  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let nextIndex: number | null = null;
-    if (e.key === 'ArrowRight') nextIndex = (index + 1) % NAV_ITEMS.length;
-    else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + NAV_ITEMS.length) % NAV_ITEMS.length;
-    else if (e.key === 'Home') nextIndex = 0;
-    else if (e.key === 'End') nextIndex = NAV_ITEMS.length - 1;
-
-    if (nextIndex !== null) {
-      e.preventDefault();
-      onSelectView(NAV_ITEMS[nextIndex].id);
-      tabRefs.current[nextIndex]?.focus();
-    }
-  };
-
-  const handleWordmarkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  const onKey = (e: React.KeyboardEvent, i: number) => {
+    const move =
+      e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null;
+    if (move === null) return;
     e.preventDefault();
-    onSelectView('playground');
+    const next = (move + TABS.length) % TABS.length;
+    onSelect(TABS[next].id);
+    tabRefs.current[next]?.focus();
   };
+
+  const live = status === 'ready' && tokensPerSec !== null && active !== null && maxBatch !== null;
 
   return (
-    <header className="site-header">
-      <div className="site-header-inner">
-        <a
-          href="?view=playground"
-          className="brand-link"
-          onClick={handleWordmarkClick}
-          translate="no"
-        >
-          Sasta&nbsp;Ollama
-        </a>
+    <header className="header">
+      <div className="header-row">
+        <div className="brand" translate="no">
+          <span className="brand-name">Sasta Ollama</span>
+          <span className="brand-model" title={modelId ?? undefined}>
+            <span className={`dot dot-${status}`} aria-hidden="true" />
+            <span className="brand-model-name">{model || 'no model'}</span>
+            <span className="brand-status">{STATUS_TEXT[status]}</span>
+          </span>
+        </div>
 
-        <nav className="header-nav" aria-label="Primary">
-          <div className="nav-tablist" role="tablist" aria-label="Application views">
-            {NAV_ITEMS.map((item, idx) => {
-              const selected = activeView === item.id;
-              return (
-                <button
-                  key={item.id}
-                  ref={(el) => {
-                    tabRefs.current[idx] = el;
-                  }}
-                  id={`tab-${item.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  aria-controls={`panel-${item.id}`}
-                  tabIndex={selected ? 0 : -1}
-                  className={`nav-tab ${selected ? 'is-active' : ''}`}
-                  onClick={() => onSelectView(item.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+        <nav className="tabs" role="tablist" aria-label="Views">
+          {TABS.map((tab, i) => (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
+              id={`tab-${tab.id}`}
+              role="tab"
+              type="button"
+              aria-selected={view === tab.id}
+              aria-controls={`panel-${tab.id}`}
+              tabIndex={view === tab.id ? 0 : -1}
+              className={`tab ${view === tab.id ? 'is-active' : ''}`}
+              onClick={() => onSelect(tab.id)}
+              onKeyDown={(e) => onKey(e, i)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </nav>
 
-        <div className="header-right">
-          <div
-            className="status-indicator"
-            title={
-              connected
-                ? `Online${shortModel ? ` — ${shortModel}` : ''}`
-                : 'Backend offline on 127.0.0.1:8000'
-            }
-          >
-            <span
-              className={`status-dot ${connected ? 'is-online' : 'is-offline'}`}
-              aria-hidden="true"
-            />
-            <span className="status-label">{connected ? 'Online' : 'Offline'}</span>
-            {connected && shortModel && (
-              <span className="status-model" translate="no">
-                {shortModel}
-              </span>
-            )}
+        <dl className="live" aria-label="Live server numbers">
+          <div>
+            <dt>Tokens/s</dt>
+            <dd className="num">{live ? one(tokensPerSec) : '-'}</dd>
           </div>
-        </div>
+          <div>
+            <dt>Slots</dt>
+            <dd className="num">{live ? `${active}/${maxBatch}` : '-'}</dd>
+          </div>
+        </dl>
       </div>
     </header>
   );
-};
+});

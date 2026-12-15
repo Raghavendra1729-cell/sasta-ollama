@@ -1,0 +1,165 @@
+.measured {
+  background: var(--n-0);
+  border: 1px solid var(--n-200);
+  border-radius: var(--r-panel);
+  padding: 16px;
+  font-size: var(--t-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.measured-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  font-size: var(--t-lg);
+  line-height: var(--lh-lg);
+  font-weight: 600;
+}
+
+.measured-machine {
+  font-size: var(--t-sm);
+  line-height: var(--lh-sm);
+  font-weight: 400;
+  color: var(--n-600);
+}
+
+.measured-empty {
+  margin: 0;
+  color: var(--n-600);
+}
+
+.measured-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-xs);
+  line-height: var(--lh-xs);
+}
+
+.measured-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.measured-swatch {
+  width: 16px;
+  height: 10px;
+  border-radius: var(--r-seg);
+}
+
+.measured-sub {
+  margin: 0 0 8px;
+  font-size: var(--t-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+}
+
+.measured-group {
+  margin-bottom: 12px;
+}
+
+.measured-users {
+  font-size: var(--t-xs);
+  line-height: var(--lh-xs);
+  color: var(--n-600);
+}
+
+.measured-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.measured-bar-row {
+  display: grid;
+  grid-template-columns: 1fr 48px;
+  align-items: center;
+  gap: 8px;
+}
+
+.measured-bar-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.measured-track {
+  display: block;
+  height: 10px;
+}
+
+.measured-bar {
+  display: block;
+  height: 10px;
+  min-width: 2px;
+  border-radius: var(--r-seg);
+}
+
+.measured-bar-on {
+  background: var(--decode);
+}
+
+.measured-bar-off {
+  background: var(--n-700);
+}
+
+.measured-bar-ref {
+  border: 1px dashed var(--measured);
+  background: transparent;
+  box-sizing: border-box;
+}
+
+.measured-value {
+  text-align: right;
+  font-size: var(--t-xs);
+  line-height: var(--lh-xs);
+}
+
+.measured-ttft {
+  width: 100%;
+  margin-bottom: 16px;
+  border-collapse: collapse;
+}
+
+.measured-ttft th,
+.measured-ttft td {
+  padding: 4px 0;
+  text-align: right;
+  font-weight: 400;
+}
+
+.measured-ttft th:first-child {
+  text-align: left;
+}
+
+.measured-ttft thead th {
+  font-size: var(--t-xs);
+  line-height: var(--lh-xs);
+  color: var(--n-600);
+  border-bottom: 1px solid var(--n-200);
+}
+
+.measured-sentence {
+  margin: 0 0 16px;
+  font-size: var(--t-md);
+  line-height: var(--lh-md);
+}
+
+.measured-foot {
+  margin: 0 0 4px;
+  font-size: var(--t-xs);
+  line-height: var(--lh-xs);
+  color: var(--n-600);
+  overflow-wrap: anywhere;
+}

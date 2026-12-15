@@ -1,268 +1,78 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ApiError,
-  fetchHealth,
-  fetchMetrics,
-  streamChatCompletion,
-} from './api';
-import { Header } from './components/Header';
-import { PlaygroundView } from './components/PlaygroundView';
-import { TestSuiteView } from './components/TestSuiteView';
-import {
-  ApiChatMessage,
-  CompletionStats,
-  DecodeStep,
-  FinishReason,
-  HealthResponse,
-  MetricsResponse,
-  RunError,
-  SamplingConfig,
-  ViewId,
-} from './types';
+import { useCallback, useEffect, useState } from 'react';
+import { Banner, LoadingBanner } from './components/Banner';
+import { SecretBanner } from './components/SecretBanner';
+import { Header, type ViewId } from './components/Header';
+import { pollMs, useServerStats } from './hooks/useServerStats';
+import { LoadPage } from './pages/LoadPage';
+import { PlaygroundPage } from './pages/PlaygroundPage';
+import { ChecksPage } from './pages/ChecksPage';
 
-const INITIAL_CONFIG: SamplingConfig = {
-  temperature: 0.7,
-  top_k: 40,
-  top_p: 0.9,
-  max_tokens: 128,
-  use_prefix_cache: true,
-};
+const VIEWS: ViewId[] = ['playground', 'load', 'checks'];
 
-function readViewFromUrl(): ViewId {
-  if (typeof window === 'undefined') return 'playground';
+function viewFromUrl(): ViewId {
   const param = new URLSearchParams(window.location.search).get('view');
-  if (param === 'tests') {
-    return 'tests';
-  }
-  return 'playground';
+  return VIEWS.find((v) => v === param) ?? 'playground';
 }
 
-function writeViewToUrl(view: ViewId): void {
-  if (typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
-  if (view === 'playground') {
-    const current = url.searchParams.get('view');
-    if (current === null || current === 'playground') return;
-    url.searchParams.delete('view');
-  } else {
-    if (url.searchParams.get('view') === view) return;
-    url.searchParams.set('view', view);
-  }
-  window.history.replaceState({ view }, '', `${url.pathname}${url.search}${url.hash}`);
-}
+export default function App() {
+  const [view, setView] = useState<ViewId>(viewFromUrl);
+  const server = useServerStats({ fast: view === 'load' });
 
-export const App: React.FC = () => {
-  const [activeView, setActiveView] = useState<ViewId>(() => readViewFromUrl());
-  const [connected, setConnected] = useState(false);
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
-
-  const [systemPrompt, setSystemPrompt] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [config, setConfig] = useState<SamplingConfig>(INITIAL_CONFIG);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [steps, setSteps] = useState<DecodeStep[]>([]);
-  const [stats, setStats] = useState<CompletionStats | null>(null);
-  const [finishReason, setFinishReason] = useState<FinishReason>(null);
-  const [runError, setRunError] = useState<RunError | null>(null);
-
-  const abortRef = useRef<AbortController | null>(null);
-
-  const handleSelectView = useCallback((view: ViewId) => {
-    setActiveView(view);
-    writeViewToUrl(view);
+  const select = useCallback((next: ViewId) => {
+    setView(next);
+    const url = new URL(window.location.href);
+    if (next === 'playground') url.searchParams.delete('view');
+    else url.searchParams.set('view', next);
+    window.history.replaceState(null, '', url);
   }, []);
 
   useEffect(() => {
-    writeViewToUrl(activeView);
-  }, [activeView]);
-
-  useEffect(() => {
-    const onPopState = () => {
-      setActiveView(readViewFromUrl());
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const onPop = () => setView(viewFromUrl());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const refreshTelemetry = useCallback(async () => {
-    try {
-      const [metricsData, healthData] = await Promise.all([
-        fetchMetrics(),
-        fetchHealth().catch(() => null),
-      ]);
-      setMetrics(metricsData);
-      if (healthData) setHealth(healthData);
-      setConnected(true);
-    } catch {
-      try {
-        const healthData = await fetchHealth();
-        setHealth(healthData);
-        setConnected(true);
-      } catch {
-        setConnected(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshTelemetry();
-    const timer = window.setInterval(() => {
-      void refreshTelemetry();
-    }, 2500);
-    return () => window.clearInterval(timer);
-  }, [refreshTelemetry]);
-
-  const handleStop = useCallback(() => {
-    abortRef.current?.abort();
-  }, []);
-
-  const handleClearRun = useCallback(() => {
-    if (isGenerating) return;
-    setSteps([]);
-    setStats(null);
-    setFinishReason(null);
-    setRunError(null);
-  }, [isGenerating]);
-
-  const handleGenerate = useCallback(async () => {
-    const trimmed = prompt.trim();
-    if (!trimmed || isGenerating) return;
-
-    const apiMessages: ApiChatMessage[] = [];
-    if (systemPrompt.trim()) {
-      apiMessages.push({ role: 'system', content: systemPrompt });
-    }
-    apiMessages.push({ role: 'user', content: trimmed });
-
-    setSteps([]);
-    setStats(null);
-    setFinishReason(null);
-    setRunError(null);
-    setIsGenerating(true);
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    let stepIndex = 0;
-
-    try {
-      await streamChatCompletion(
-        apiMessages,
-        config,
-        {
-          onToken: (text, topCandidates, itlMs) => {
-            const nextStep: DecodeStep = {
-              index: stepIndex,
-              text,
-              topCandidates,
-              itlMs,
-            };
-            stepIndex += 1;
-            setSteps((prev) => [...prev, nextStep]);
-          },
-          onFinal: (reason, finalStats) => {
-            setFinishReason(reason ?? 'stop');
-            if (finalStats) setStats(finalStats);
-          },
-          onStreamError: (errorMessage) => {
-            setFinishReason('error');
-            setRunError({
-              title: 'Stream error',
-              detail: errorMessage,
-            });
-          },
-        },
-        controller.signal
-      );
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        setFinishReason('cancelled');
-      } else if (err instanceof ApiError) {
-        setFinishReason('error');
-        const title =
-          err.status === 429
-            ? 'Queue full'
-            : err.status === 422
-              ? 'Validation error'
-              : 'Request error';
-        setRunError({
-          code: err.status,
-          title,
-          detail: err.detail,
-          retryAfter: err.retryAfter,
-        });
-      } else {
-        setConnected(false);
-        setFinishReason('error');
-        setRunError({
-          title: 'Backend unreachable',
-          detail: 'Could not reach the Mac MLX engine on 127.0.0.1:8000.',
-        });
-      }
-    } finally {
-      abortRef.current = null;
-      setIsGenerating(false);
-      void refreshTelemetry();
-    }
-  }, [config, isGenerating, prompt, refreshTelemetry, systemPrompt]);
+  const { status, health, stats, snapshot, history, retry, authFailures } = server;
 
   return (
-    <div className="app-shell">
-      <a href="#main-content" className="skip-link">
-        Skip to main content
+    <div className="shell">
+      <a href="#main" className="skip">
+        Skip to content
       </a>
-
       <Header
-        activeView={activeView}
-        onSelectView={handleSelectView}
-        connected={connected}
-        health={health}
-        modelName={metrics?.model ?? health?.model ?? null}
+        view={view}
+        onSelect={select}
+        status={status}
+        model={health?.model ?? null}
+        tokensPerSec={stats?.total_tokens_per_sec ?? null}
+        active={stats?.active ?? null}
+        maxBatch={stats?.max_batch ?? null}
       />
 
-      <main id="main-content" className="app-main" tabIndex={-1}>
-        <div
-          id="panel-playground"
-          role="tabpanel"
-          aria-labelledby="tab-playground"
-          className="view-panel view-panel-fixed"
-          hidden={activeView !== 'playground'}
-        >
-          <PlaygroundView
-            connected={connected}
-            systemPrompt={systemPrompt}
-            onSystemPromptChange={setSystemPrompt}
-            prompt={prompt}
-            onPromptChange={setPrompt}
-            config={config}
-            onConfigChange={setConfig}
-            isGenerating={isGenerating}
-            steps={steps}
-            stats={stats}
-            finishReason={finishReason}
-            error={runError}
-            onGenerate={() => void handleGenerate()}
-            onStop={handleStop}
-            onClear={handleClearRun}
-          />
-        </div>
+      {status === 'unreachable' && (
+        <Banner tone="bad" action={{ label: 'Retry', onClick: retry }}>
+          Can't reach the server at 127.0.0.1:8000. Start it with make start.
+        </Banner>
+      )}
+      {status === 'needs-secret' && <SecretBanner rejections={authFailures} onSaved={retry} />}
+      {status === 'loading' && <LoadingBanner />}
+      {status === 'error' && (
+        <Banner tone="bad">
+          The model failed to load{health?.error ? `: ${health.error}` : ''}. Check the server log, then restart the server.
+        </Banner>
+      )}
 
-        <div
-          id="panel-tests"
-          role="tabpanel"
-          aria-labelledby="tab-tests"
-          className="view-panel view-panel-scroll"
-          hidden={activeView !== 'tests'}
-        >
-          <TestSuiteView
-            connected={connected}
-            metrics={metrics}
-            onRefreshTelemetry={refreshTelemetry}
-          />
+      <main id="main" className="main" tabIndex={-1}>
+        <div id="panel-playground" role="tabpanel" aria-labelledby="tab-playground" hidden={view !== 'playground'}>
+          <PlaygroundPage ready={status === 'ready'} />
+        </div>
+        <div id="panel-load" role="tabpanel" aria-labelledby="tab-load" hidden={view !== 'load'}>
+          <LoadPage snapshot={snapshot} status={status} history={history} sampleMs={pollMs(view === 'load')} />
+        </div>
+        <div id="panel-checks" role="tabpanel" aria-labelledby="tab-checks" hidden={view !== 'checks'}>
+          <ChecksPage ready={status === 'ready'} />
         </div>
       </main>
     </div>
   );
-};
-
-export default App;
+}

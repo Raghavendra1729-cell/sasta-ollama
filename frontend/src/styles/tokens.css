@@ -1,0 +1,45 @@
+:root {
+  --sans: 'Geist Variable', system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, monospace;
+
+  --t-xs: 12px;
+  --lh-xs: 16px;
+  --t-sm: 13px;
+  --lh-sm: 18px;
+  --t-md: 15px;
+  --lh-md: 22px;
+  --t-prose: 17px;
+  --lh-prose: 26px;
+  --t-lg: 18px;
+  --lh-lg: 24px;
+  --t-xl: 24px;
+  --lh-xl: 28px;
+  --t-num: 40px;
+  --lh-num: 44px;
+
+  --n-0: #ffffff;
+  --n-50: #f8f9fa;
+  --n-100: #eceff1;
+  --n-200: #d5dbe0;
+  --n-300: #b9c2c9;
+  --n-600: #5b6772;
+  --n-700: #44525e;
+  --n-900: #17212b;
+
+  --decode: #2b4acb;
+  --accent: var(--decode);
+  --decode-soft: #e3e8fa;
+  --prefill: #c27712;
+  --prefill-text: #8a4f06;
+  --prefill-soft: #f8ecd8;
+  --refused: #b3261e;
+  --refused-soft: #fbe6e4;
+  --ok: #17794a;
+  --ok-soft: #e2f1e8;
+  --measured: #8a96a1;
+
+  --r-panel: 6px;
+  --r-control: 4px;
+  --r-seg: 2px;
+  --r-chip: 999px;
+}
