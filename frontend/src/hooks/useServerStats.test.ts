@@ -36,4 +36,19 @@ describe('useServerStats', () => {
     expect(result.current.history).toEqual([]);
     expect(result.current.health).toBeNull();
   });
+
+  it('stops polling after a 401 until retry is called', async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      String(url).includes('health') ? json(health) : json({ error: { message: 'no' } }, 401)
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useServerStats({ fast: true }));
+    await vi.waitFor(() => expect(result.current.status).toBe('needs-secret'));
+    const calls = fetchMock.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 700));
+    expect(fetchMock.mock.calls.length).toBe(calls);
+
+    act(() => result.current.retry());
+    await vi.waitFor(() => expect(result.current.authFailures).toBe(2));
+  });
 });

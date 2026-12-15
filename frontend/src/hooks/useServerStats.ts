@@ -65,6 +65,7 @@ export function useServerStats({ fast }: { fast: boolean }): ServerState {
         if (err instanceof ApiError && err.status === 401) {
           setAuthFailures((n) => n + 1);
           setStatus('needs-secret');
+          p.stop();
         } else if (err instanceof ApiError && err.status === 503) setStatus('loading');
         else setStatus('unreachable');
         clear();
