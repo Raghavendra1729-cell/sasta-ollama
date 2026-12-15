@@ -51,4 +51,18 @@ describe('createSseParser', () => {
     parser.finish();
     expect(got).toEqual(['tail']);
   });
+
+  it('reports a stream that ends without [DONE] as failed', () => {
+    const parser = createSseParser({});
+    parser.feed(content('half an ans'));
+    parser.finish();
+    expect(parser.end.streamError).toBe('The stream ended before the answer was complete.');
+  });
+
+  it('does not report a finished stream as failed when finish is called after [DONE]', () => {
+    const parser = createSseParser({});
+    parser.feed(frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
+    parser.finish();
+    expect(parser.end.streamError).toBeUndefined();
+  });
 });

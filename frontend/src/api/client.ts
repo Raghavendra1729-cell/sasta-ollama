@@ -116,7 +116,10 @@ export async function streamChat(
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        parser.feed(decoder.decode());
+        break;
+      }
       if (parser.feed(decoder.decode(value, { stream: true }))) {
         await reader.cancel();
         return parser.end;
