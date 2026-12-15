@@ -47,6 +47,12 @@ def test_built_in_self_test_passes(loadtest):
     loadtest.self_test()
 
 
+def test_only_shared_system_puts_a_system_prompt_in_front(loadtest):
+    assert loadtest.scenario_messages("shared-system", "q")[0]["role"] == "system"
+    for scenario in ("distinct", "long-burst"):
+        assert loadtest.scenario_messages(scenario, "q") == [{"role": "user", "content": "q"}]
+
+
 def test_shared_secret_from_the_environment_is_sent(loadtest, monkeypatch):
     monkeypatch.setenv("SHARED_SECRET", "s3cret")
     assert loadtest.auth_headers() == {"X-Shared-Secret": "s3cret"}

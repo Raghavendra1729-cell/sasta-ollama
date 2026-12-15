@@ -131,7 +131,7 @@ class Allocator:
 
 def scenario_messages(scenario, text):
     messages = [{"role": "user", "content": text}]
-    if scenario != "distinct":
+    if scenario == "shared-system":
         messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
     return messages
 
@@ -766,7 +766,7 @@ def parse_args():
         type=int,
         default=2300,
         help="long-burst prompt size; the sum of the questions' token counts, so it is "
-        "approximate to within one question; no chat template or system prompt counted",
+        "approximate to within one question; no chat template counted",
     )
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--label", help="default: derived from /v1/stats and the scenario")
