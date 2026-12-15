@@ -60,7 +60,10 @@ All the numbers below are from files in `bench/results/`, each named next to the
 
     make loadtest-compare                       # one table from every file in bench/results/
 
-`--url` can be given with or without `/v1`. The second `mlx_lm.server` run, for `shared-system`, used its default prompt cache instead of `--prompt-cache-size 0`; the third, for `long-burst`, used `--prompt-cache-size 0` again and was started with `--port 8080` and the label `mlx-lm-server-long-burst`.
+`--url` can be given with or without `/v1`. The second `mlx_lm.server` run, for `shared-system`, used its default prompt cache instead of `--prompt-cache-size 0`; the third, for `long-burst`, used `--prompt-cache-size 0` again. The command lines were these (the port and label are only what I typed, not a result):
+
+    .venv/bin/mlx_lm.server --model mlx-community/Qwen2.5-3B-Instruct-4bit --port 8080 --prompt-cache-size 0
+    make loadtest ARGS="--url http://127.0.0.1:8080/v1 --scenario long-burst --runs 3 --label mlx-lm-server-long-burst"
 
 Method (`scripts/loadtest.py`): closed loop, each user sends streamed requests one after another, `max_tokens` 128, temperature 0, one warm-up request thrown away, each user count run 3 times with the median run reported and the min-max spread beside it. The label comes from the server: `/v1/stats` says whether batching is on, and a server without it is labelled `openai-server`.
 
@@ -90,7 +93,7 @@ The tables are in the README, with the numbers read from these files by `make lo
 - **Batching off at 8 users.** With batching off the work per request is the same at every level, so total tok/s should stay flat. It was 43.8, 43.4, 43.0 for 1, 2 and 4 users and 30.0 at 8 (runs 22.7, 30.0, 30.1), and per-request speed fell from 47.2 to 33.3 tok/s. I do not know why. The level runs last and the Mac is a fanless MacBook Air, so heat is a guess I did not test; I did not read the chip temperature, and I have no run of this level on its own after a rest.
 - **Batching on at 8 users** gives 157.6 tok/s against 43.6 for one user, 3.6x. I have not measured how fast the model alone runs 8 rows, so I cannot say how much of the gap to 8x is lost in my serving path.
 - **TTFT.** With batching off the median time to first token grows with the queue (228, 3149, 9081, 29982 ms for 1, 2, 4, 8 users); with batching on it is 228, 411, 635, 1495 ms. Both are in the `distinct` files.
-- **`long-burst`, side by side** (median run of 3; `sasta-batching-on-long-burst-20261215-053859.json` measured 05:38 and `mlx-lm-server-long-burst-20261215-084206.json` measured 08:42, both on AC power, so about three hours apart). At 5 users, mine against `mlx_lm.server`: total tok/s 7.8 and 7.3; median time to first token 20482 and 37608 ms; longest time to first token 34631 and 37611 ms; longest gap between chunks 1480 and 74 ms; errors 0 and 0. At 8 users: total tok/s 5.4 and 6.5; median time to first token 44164 and 54104 ms; longest 85346 and 54107 ms; longest gap 2570 and 92 ms; errors 0 and 2 (of 8). Mine is ahead on total tok/s at 5 users, median time to first token at both, and longest wait at 5 users; `mlx_lm.server` is ahead on total tok/s at 8 users, longest wait at 8 users and gaps at both. Spread of the 3 runs, total tok/s: 5 users 7.4 to 8.3 (mine) and 7.1 to 7.5; 8 users 5.1 to 6.4 and 6.4 to 7.7. My worst gap in any run was 7084 ms (8 users, run 2); I do not know why.
+- **`long-burst`, side by side** (median run of 3; `sasta-batching-on-long-burst-20261215-053859.json` measured 05:38 and `mlx-lm-server-long-burst-20261215-084206.json` measured 08:42, both on AC power, so about three hours apart). At 5 users, mine against `mlx_lm.server`: total tok/s 7.8 and 7.3; median time to first token 20482 and 37608 ms; longest time to first token 34631 and 37611 ms; longest gap between chunks 1480 and 74 ms; errors 0 and 0. At 8 users: total tok/s 5.4 and 6.5; median time to first token 44164 and 54104 ms; longest 85346 and 54107 ms; longest gap 2570 and 92 ms; errors 0 and 2 (of 8). Total tok/s at 5 users is about even (7.8 against 7.3, ranges overlap). Mine is ahead on median time to first token at both, and longest wait at 5 users; `mlx_lm.server` is ahead on total tok/s at 8 users, longest wait at 8 users and gaps at both. Spread of the 3 runs, total tok/s: 5 users 7.4 to 8.3 (mine) and 7.1 to 7.5; 8 users 5.1 to 6.4 and 6.4 to 7.7. My worst gap in any run was 7084 ms (8 users, run 2); I do not know why.
 - **`mlx_lm.server` errors in `long-burst`.** `ConnectError` on 1 of 8 requests in run 1 and 2 of 8 in run 3 at 8 users (3 of 24); none at 5 users, and none from my server. Failed requests are left out of its numbers, so its median time to first token at 8 users comes from 6 requests in the median run.
 - **Not measured:** which part of the pauses at 2 and 4 users comes from prompt reading and which from Python work in my loop; why `mlx_lm.server` refuses some connections at 8 users (in `distinct`, `shared-system` and `long-burst`).
 
@@ -121,7 +124,7 @@ Prefill runs every prompt token except the last and evaluates only the KV cache,
 ## What I have not measured
 
 - A long run (soak) with the current method: errors and memory over several minutes at 8 users. `make loadtest ARGS="--users 8 --duration 180 --label soak"` does it; I have no result file for it.
-- `long-burst` on both servers in one session; the two files are three hours apart and one run each.
+- `long-burst` on both servers in one session; the two files are three hours apart and one session per server, 3 runs each.
 - Temperature of the chip, so the drop of batching off at 8 users is unexplained.
 - Anything on battery power, on another Mac, or with another model.
 - The UI in a real browser; only its unit and component tests run.
