@@ -83,11 +83,7 @@ export function useLoadRun(batching: string | undefined, onFinished: (run: LoadS
       }
     };
 
-    try {
-      await Promise.all(Array.from({ length: cfg.users }, (_, i) => client(i)));
-    } catch (err) {
-      if (!isAbort(err)) throw err;
-    }
+    await Promise.allSettled(Array.from({ length: cfg.users }, (_, i) => client(i)));
 
     publish(false);
     controller.current = null;
