@@ -1,112 +1,548 @@
-import asyncio
 import logging
-import queue
 import threading
-from dataclasses import dataclass
-from typing import Any, Optional
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
 
-from app.services.engine import LocalEngine
+import mlx.core as mx
+
+from app.services.engine import Engine, Prefill
+from app.services.metrics import RequestTiming, SchedulerMetrics
+from app.services.sampler import SamplingParams, sample_batch
+from app.services.stops import TextOutput
 
 logger = logging.getLogger("sasta_ollama.scheduler")
+
+
+INFERENCE_FAILED = "inference failed; see server log"
+SHUTTING_DOWN = "server shutting down"
+CLEAR_CACHE_EVERY = 256
+SHUTDOWN_JOIN_S = 30.0
 
 
 class QueueFullError(Exception):
     pass
 
 
+class ContextTooLongError(Exception):
+    pass
+
+
+class PromptTooShortError(ValueError):
+    pass
+
+
+class SchedulerShutDownError(RuntimeError):
+    pass
+
+
 @dataclass
-class _Job:
-    params: dict[str, Any]
-    loop: asyncio.AbstractEventLoop
-    out_queue: asyncio.Queue
-    cancel_event: threading.Event
+class TokenEvent:
+    text: str
+    token_id: int | None
+    step: int
+    itl_ms: float
+    batch_size: int
+    top5: list[tuple[int, float]] | None
 
 
-class InferenceScheduler:
-    """Serializes MLX GPU inference on one worker thread with a bounded FIFO queue."""
+@dataclass
+class DoneEvent:
+    finish_reason: str
+    prompt_tokens: int
+    completion_tokens: int
+    stats: dict[str, Any]
 
-    def __init__(self, engine: LocalEngine, max_queue_size: int = 4) -> None:
-        self.engine = engine
-        self.max_queue_size = max_queue_size
-        self._queue: queue.Queue[Optional[_Job]] = queue.Queue(maxsize=max_queue_size)
-        self._stop_event = threading.Event()
-        self._lock = threading.Lock()
 
-        self.in_flight = 0
-        self.rejected_429 = 0
-        self.cancelled = 0
+@dataclass
+class ErrorEvent:
+    message: str
+    code: str = "inference_failed"
 
-        self._worker = threading.Thread(target=self._run_loop, name="mlx-gpu-worker", daemon=True)
-        self._worker.start()
 
-    def submit(
+@dataclass
+class InFlight:
+    rows: list["GenRequest"]
+    tokens: mx.array
+    top5: tuple[mx.array, mx.array] | None
+    emitted: bool = False
+
+
+@dataclass
+class GenRequest:
+    id: str
+    prompt_ids: list[int]
+    params: SamplingParams
+    emit: Callable[[Any], None]
+    debug: bool = False
+    prefix_key: tuple[int, ...] | None = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+    finished: bool = False
+
+    prefill: Prefill | None = None
+    next_token: int = 0
+
+    output: TextOutput | None = None
+    generated: int = 0
+    timing: RequestTiming = field(default_factory=RequestTiming)
+
+
+class BatchScheduler:
+    def __init__(
         self,
-        params: dict[str, Any],
-        loop: asyncio.AbstractEventLoop,
-    ) -> tuple[asyncio.Queue, threading.Event]:
-        out_queue: asyncio.Queue = asyncio.Queue()
-        cancel_event = threading.Event()
-        job = _Job(params=params, loop=loop, out_queue=out_queue, cancel_event=cancel_event)
-        try:
-            self._queue.put_nowait(job)
-        except queue.Full as exc:
-            with self._lock:
-                self.rejected_429 += 1
-            raise QueueFullError(
-                f"Inference queue is full ({self.max_queue_size} waiting). Try again shortly."
-            ) from exc
-        return out_queue, cancel_event
+        engine: Engine,
+        max_batch: int,
+        max_queue: int,
+        max_context: int,
+    ) -> None:
+        self.engine = engine
+        self.max_batch = max_batch
+        self.max_queue = max_queue
+        self.max_context = max_context
 
-    def _run_loop(self) -> None:
-        while not self._stop_event.is_set():
-            try:
-                job = self._queue.get(timeout=0.5)
-            except queue.Empty:
-                continue
+        self._cond = threading.Condition()
+        self._waiting: deque[GenRequest] = deque()
+        self._active: list[GenRequest] = []
+        self._prefilling: list[GenRequest] = []
+        self._batch = engine.new_batch()
+        self._inflight: InFlight | None = None
+        self._steps = 0
+        self._stopping = False
 
-            if job is None:
-                break
+        self.metrics = SchedulerMetrics()
 
-            if job.cancel_event.is_set():
-                with self._lock:
-                    self.cancelled += 1
-                job.loop.call_soon_threadsafe(job.out_queue.put_nowait, None)
-                self._queue.task_done()
-                continue
+        self._thread = threading.Thread(target=self._run, name="mlx-gpu-loop", daemon=True)
+        self._thread.start()
 
-            with self._lock:
-                self.in_flight = 1
-            try:
-                for event in self.engine.stream_generate(
-                    **job.params, cancel_event=job.cancel_event
-                ):
-                    if event.get("finish_reason") == "cancelled":
-                        with self._lock:
-                            self.cancelled += 1
-                    job.loop.call_soon_threadsafe(job.out_queue.put_nowait, event)
-            except Exception as exc:
-                logger.exception("Inference failed on GPU worker")
-                job.loop.call_soon_threadsafe(job.out_queue.put_nowait, {"error": str(exc)})
-            finally:
-                with self._lock:
-                    self.in_flight = 0
-                job.loop.call_soon_threadsafe(job.out_queue.put_nowait, None)
-                self._queue.task_done()
+    def submit(self, request: GenRequest) -> None:
+        if len(request.prompt_ids) < 2:
+            raise PromptTooShortError("The prompt must have at least 2 tokens.")
+        if len(request.prompt_ids) >= self.max_context:
+            raise ContextTooLongError(
+                f"Prompt has {len(request.prompt_ids)} tokens; the context limit is "
+                f"{self.max_context}."
+            )
+        with self._cond:
+            self._raise_if_not_admitting()
+            request.params.stop = [stop for stop in request.params.stop if stop]
+            request.params.max_tokens = min(
+                request.params.max_tokens, self.max_context - len(request.prompt_ids)
+            )
+            self.metrics.record_request()
+            self._waiting.append(request)
+            self._cond.notify_all()
 
     def shutdown(self) -> None:
-        self._stop_event.set()
-        try:
-            self._queue.put_nowait(None)
-        except queue.Full:
-            pass
-        self._worker.join(timeout=2.0)
+        with self._cond:
+            self._stopping = True
+            for request in [*self._waiting, *self._prefilling, *self._active]:
+                request.cancel.set()
+            self._cond.notify_all()
+        self._thread.join(timeout=SHUTDOWN_JOIN_S)
+
+    def check_admission(self) -> None:
+        with self._cond:
+            self._raise_if_not_admitting()
+
+    def _raise_if_not_admitting(self) -> None:
+        if self._stopping:
+            raise SchedulerShutDownError(SHUTTING_DOWN)
+        if len(self._waiting) >= self.max_queue:
+            self.metrics.record_reject()
+            raise QueueFullError(
+                f"Inference queue is full ({self.max_queue} waiting). Try again shortly."
+            )
 
     def stats(self) -> dict[str, Any]:
-        with self._lock:
+        now = time.monotonic()
+        memory_bytes = mx.get_active_memory()
+        cache_bytes = mx.get_cache_memory()
+        with self._cond:
+            measured = self.metrics.snapshot(now)
+            rows = [
+                {
+                    "id": r.id,
+                    "generated": r.generated,
+                    "max_tokens": r.params.max_tokens,
+                    "admitted_at": r.timing.admitted_at,
+                    "first_token_at": r.timing.first_token_at,
+                }
+                for r in self._active
+            ]
+            for r in self._prefilling:
+                rows.append(
+                    {
+                        "id": r.id,
+                        "generated": 0,
+                        "max_tokens": r.params.max_tokens,
+                        "state": "prefill",
+                        "admitted_at": r.timing.admitted_at,
+                        "first_token_at": None,
+                    }
+                )
             return {
-                "in_flight": self.in_flight,
-                "queue_depth": self._queue.qsize(),
-                "max_queue_size": self.max_queue_size,
-                "rejected_429": self.rejected_429,
-                "cancelled": self.cancelled,
+                "active": len(self._active),
+                "waiting": len(self._waiting),
+                "prefilling": bool(self._prefilling),
+                "max_batch": self.max_batch,
+                "max_queue": self.max_queue,
+                "rows": rows,
+                "total_tokens_per_sec": measured["total_tokens_per_sec"],
+                "memory_bytes": memory_bytes,
+                "memory_gb": round(memory_bytes / 1e9, 2),
+                "cache_memory_gb": round(cache_bytes / 1e9, 2),
+                "totals": measured["totals"],
+                "ttft_histogram": measured["ttft_histogram"],
+                "avg_ttft_ms": measured["avg_ttft_ms"],
+                "avg_decode_tps": measured["avg_decode_tps"],
             }
+
+    def _run(self) -> None:
+        while not self._stopping:
+            try:
+                self._turn()
+            except Exception:
+                logger.exception("Scheduler turn failed")
+                self._fail_everything(INFERENCE_FAILED)
+            with self._cond:
+                idle = not self._active and not self._prefilling
+                if idle and not self._waiting and not self._stopping:
+                    self._cond.wait(timeout=0.5)
+        self._fail_everything(SHUTTING_DOWN, "shutting_down", include_waiting=True)
+
+    def _turn(self) -> None:
+        self._drop_cancelled_waiting()
+        self._admit()
+        if self._prefilling:
+            self._emit_inflight_before_prefill()
+        self._prefill_turn()
+        self._decode_turn()
+
+    def _drop_cancelled_waiting(self) -> None:
+        cancelled: list[GenRequest] = []
+        with self._cond:
+            kept: deque[GenRequest] = deque()
+            for request in self._waiting:
+                (cancelled if request.cancel.is_set() else kept).append(request)
+            self._waiting = kept
+        for request in cancelled:
+            self._finish(request, "cancelled")
+
+    def _admit(self) -> None:
+        if self._prefilling or len(self._active) >= self.max_batch:
+            return
+        with self._cond:
+            if not self._waiting:
+                return
+            if not self._active:
+                mx.reset_peak_memory()
+            try:
+                group = self._take_group()
+            except Exception as exc:
+                broken = self._waiting.popleft()
+                self._fail_prefill(broken, exc)
+                return
+            self._prefilling = group
+        for request in group:
+            request.timing.on_admitted()
+            request.prefill = Prefill(request.prompt_ids, request.prefix_key)
+        if len(group) == 1:
+            try:
+                self.engine.start_prefill(group[0].prefill)
+            except Exception as exc:
+                self._fail_prefill(group[0], exc)
+                self._prefilling = []
+
+    def _take_group(self) -> list[GenRequest]:
+        """Takes waiting requests in FIFO order while they fit the free batch slots and one
+        forward pass of at most PREFILL_CHUNK_SIZE positions (rows x longest row), and all hit
+        the same cached prefix or all miss. Always takes at least one, so a prompt over the
+        budget is prefilled alone in chunks. Looks first and pops last, so nothing is lost
+        if a lookup raises."""
+        engine = self.engine
+        first = self._waiting[0]
+        prefix = engine.cached_prefix(first.prefix_key)
+        width = engine.tokens_to_prefill(first.prompt_ids, first.prefix_key)
+        free = self.max_batch - len(self._active)
+        count = 1
+        while count < min(free, len(self._waiting)):
+            nxt = self._waiting[count]
+            new_width = max(width, engine.tokens_to_prefill(nxt.prompt_ids, nxt.prefix_key))
+            if (count + 1) * new_width > engine.prefill_chunk_size:
+                break
+            if engine.cached_prefix(nxt.prefix_key) != prefix:
+                break
+            width = new_width
+            count += 1
+        return [self._waiting.popleft() for _ in range(count)]
+
+    def _prefill_turn(self) -> None:
+        if not self._prefilling:
+            return
+        if len(self._prefilling) > 1:
+            self._prefill_group()
+            return
+        request = self._prefilling[0]
+        if request.cancel.is_set():
+            self._cancel_prefilling(request)
+            return
+        try:
+            if not self.engine.prefill_step(request.prefill):
+                return
+            cancelled = request.cancel.is_set()
+            if not cancelled:
+                self._batch.add_row(request.prefill.cache)
+        except Exception as exc:
+            self._fail_prefill(request, exc)
+            self._prefilling = []
+            return
+        if cancelled:
+            self._cancel_prefilling(request)
+            return
+        self._join(request)
+
+    def _prefill_group(self) -> None:
+        group = [r for r in self._prefilling if not self._finish_if_cancelled(r)]
+        try:
+            if group:
+                self.engine.prefill_group([r.prefill for r in group])
+        except Exception as exc:
+            for request in group:
+                self._fail_prefill(request, exc)
+            self._prefilling = []
+            return
+        for request in group:
+            try:
+                if request.cancel.is_set():
+                    self._cancel_prefilling(request)
+                    continue
+                self._batch.add_row(request.prefill.cache)
+            except Exception as exc:
+                self._fail_prefill(request, exc)
+                continue
+            self._join(request)
+        self._prefilling = []
+
+    def _join(self, request: GenRequest) -> None:
+        self._drop_cache(request)
+        request.next_token = request.prompt_ids[-1]
+        request.output = TextOutput(self.engine.tokenizer.detokenizer, request.params.stop)
+        with self._cond:
+            self._active.append(request)
+            self._prefilling = [r for r in self._prefilling if r is not request]
+
+    @staticmethod
+    def _drop_cache(request: GenRequest) -> None:
+        if request.prefill:
+            request.prefill.cache = None
+
+    def _cancel_prefilling(self, request: GenRequest) -> None:
+        with self._cond:
+            self._prefilling = [r for r in self._prefilling if r is not request]
+        self._drop_cache(request)
+        self._finish(request, "cancelled")
+
+    def _decode_turn(self) -> None:
+        if not self._active:
+            return
+        try:
+            self._decode_pipelined()
+        except Exception:
+            logger.exception("decode step failed", extra={"fields": {"batch": len(self._active)}})
+            self._fail_everything(INFERENCE_FAILED, include_prefilling=False)
+
+    def _decode_pipelined(self) -> None:
+        """One turn of decoding, pipelined one step ahead:
+        1. drop cancelled rows, 2. start step n+1 on the GPU from step n's lazy tokens,
+        3. read step n's tokens and emit them while the GPU runs step n+1,
+        4. drop the rows that finished in step n (their step n+1 is wasted)."""
+        self._drop_rows([r for r in self._active if self._finish_if_cancelled(r)])
+        if not self._active:
+            return
+        previous = self._inflight
+        try:
+            self._inflight = self._launch_step(previous)
+        except Exception:
+            if previous is not None and not previous.emitted:
+                self._emit_step(previous)
+            raise
+        if previous is not None and not previous.emitted:
+            self._drop_rows(self._emit_step(previous))
+
+    def _emit_inflight_before_prefill(self) -> None:
+        """A prefill chunk is slow, so tokens that are already computed go out first."""
+        step = self._inflight
+        if step is None or step.emitted:
+            return
+        try:
+            self._drop_rows(self._emit_step(step))
+            if self._inflight is not None:
+                self._inflight.emitted = True
+        except Exception:
+            logger.exception("emit failed", extra={"fields": {"batch": len(self._active)}})
+            self._fail_everything(INFERENCE_FAILED, include_prefilling=False)
+
+    def _launch_step(self, previous: InFlight | None) -> InFlight:
+        rows = list(self._active)
+        old = len(previous.rows) if previous else 0
+        inputs = [previous.tokens.astype(mx.int32)] if previous else []
+        if len(rows) > old:
+            inputs.append(mx.array([r.next_token for r in rows[old:]], dtype=mx.int32))
+        logits = self.engine.decode_step(self._batch, mx.concatenate(inputs))
+        tokens, top5 = sample_batch(
+            logits,
+            [r.params.temperature for r in rows],
+            [r.params.top_p for r in rows],
+            [r.params.top_k for r in rows],
+            any(r.debug for r in rows),
+        )
+        mx.async_eval(tokens, *(top5 or ()))
+        self._steps += 1
+        if self._steps % CLEAR_CACHE_EVERY == 0:
+            mx.clear_cache()
+        return InFlight(rows, tokens, top5)
+
+    def _read_step(self, step: InFlight) -> tuple[list[int], list | None]:
+        top5 = None if step.top5 is None else (step.top5[0].tolist(), step.top5[1].tolist())
+        return step.tokens.tolist(), top5
+
+    def _emit_step(self, step: InFlight) -> list[GenRequest]:
+        picked, top5 = self._read_step(step)
+        finished = []
+        for index, (request, token) in enumerate(zip(step.rows, picked, strict=True)):
+            top5_row = None
+            if top5 is not None and request.debug:
+                top5_row = [
+                    (i, round(p, 4)) for i, p in zip(top5[0][index], top5[1][index], strict=True)
+                ]
+            try:
+                if self._emit_token(request, token, top5_row, len(step.rows)):
+                    finished.append(request)
+            except Exception:
+                logger.exception("row failed", extra={"fields": {"request_id": request.id}})
+                self._error(request, INFERENCE_FAILED)
+                finished.append(request)
+        return finished
+
+    def _finish_if_cancelled(self, request: GenRequest) -> bool:
+        cancelled = request.cancel.is_set()
+        if cancelled:
+            self._finish(request, "cancelled")
+        return cancelled
+
+    def _drop_rows(self, gone: list[GenRequest]) -> None:
+        if not gone:
+            return
+        gone_ids = {id(r) for r in gone}
+        indices = [i for i, r in enumerate(self._active) if id(r) not in gone_ids]
+        self._batch.keep_rows(indices)
+        with self._cond:
+            self._active = [self._active[i] for i in indices]
+        step = self._inflight
+        if step is None:
+            return
+        flying = [i for i, r in enumerate(step.rows) if id(r) not in gone_ids]
+        if not flying:
+            self._inflight = None
+            return
+        at = mx.array(flying, dtype=mx.int32)
+        top5 = None if step.top5 is None else (step.top5[0][at], step.top5[1][at])
+        self._inflight = InFlight(
+            [step.rows[i] for i in flying], step.tokens[at], top5, step.emitted
+        )
+
+    def _emit_token(
+        self,
+        request: GenRequest,
+        token: int,
+        top5: list[tuple[int, float]] | None,
+        batch_size: int,
+    ) -> bool:
+        """Sends one token's text for the row. Returns True when the request finished."""
+        if request.cancel.is_set():
+            self._finish(request, "cancelled")
+            return True
+        if token in self.engine.eos_ids:
+            self._finish_with_flush(request, "stop", batch_size)
+            return True
+
+        step = request.generated
+        request.generated += 1
+        itl_ms = request.timing.on_token(first=step == 0)
+        self.metrics.record_token()
+
+        text, stopped = request.output.add(token)
+        if text or not stopped:
+            self._emit(request, TokenEvent(text, token, step, itl_ms, batch_size, top5))
+        if stopped:
+            self._finish(request, "stop")
+            return True
+        if request.generated >= request.params.max_tokens:
+            self._finish_with_flush(request, "length", batch_size)
+            return True
+        return False
+
+    def _finish_with_flush(self, request: GenRequest, reason: str, batch_size: int) -> None:
+        text, stopped = request.output.flush()
+        if text:
+            self._emit(request, TokenEvent(text, None, request.generated, 0.0, batch_size, None))
+        self._finish(request, "stop" if stopped else reason)
+
+    def _finish(self, request: GenRequest, reason: str) -> None:
+        request.finished = True
+        stats = self._stats_for(request)
+        self.metrics.record_finish(reason, request.generated, stats)
+        self._emit(request, DoneEvent(reason, len(request.prompt_ids), request.generated, stats))
+
+    def _stats_for(self, request: GenRequest) -> dict[str, Any]:
+        prefill = request.prefill
+        return {
+            **request.timing.summary(request.generated),
+            "prompt_tokens": len(request.prompt_ids),
+            "cached_prefix_tokens": prefill.cached_tokens if prefill else 0,
+            "prefix_cache_hit": prefill.prefix_hit if prefill else False,
+            "decode_tokens": request.generated,
+            "peak_memory_gb": round(mx.get_peak_memory() / 1e9, 2),
+        }
+
+    def _emit(self, request: GenRequest, event: Any) -> None:
+        try:
+            request.emit(event)
+        except Exception:
+            logger.exception("emit failed", extra={"fields": {"request_id": request.id}})
+
+    def _error(self, request: GenRequest, message: str, code: str = "inference_failed") -> None:
+        if request.finished:
+            return
+        request.finished = True
+        self.metrics.record_error()
+        self._emit(request, ErrorEvent(message, code))
+
+    def _fail_prefill(self, request: GenRequest, exc: Exception) -> None:
+        logger.exception("prefill failed", extra={"fields": {"request_id": request.id}})
+        self._drop_cache(request)
+        self._error(request, INFERENCE_FAILED)
+
+    def _fail_everything(
+        self,
+        message: str,
+        code: str = "inference_failed",
+        include_prefilling: bool = True,
+        include_waiting: bool = False,
+    ) -> None:
+        with self._cond:
+            victims = list(self._active)
+            self._active.clear()
+            if include_prefilling:
+                victims.extend(self._prefilling)
+                self._prefilling = []
+            if include_waiting:
+                victims.extend(self._waiting)
+                self._waiting.clear()
+        self._batch.reset()
+        self._inflight = None
+        for request in victims:
+            self._drop_cache(request)
+            self._error(request, message, code)
