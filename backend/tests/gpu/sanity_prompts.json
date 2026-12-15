@@ -1,0 +1,82 @@
+[
+  {
+    "prompt": "What is 17 + 25? Answer with just the number.",
+    "expect": "42"
+  },
+  {
+    "prompt": "What is 48 + 19? Answer with just the number.",
+    "expect": "67"
+  },
+  {
+    "prompt": "What is 120 + 80? Answer with just the number.",
+    "expect": "200"
+  },
+  {
+    "prompt": "What is 9 + 8? Answer with just the number.",
+    "expect": "17"
+  },
+  {
+    "prompt": "What is 250 + 250? Answer with just the number.",
+    "expect": "500"
+  },
+  {
+    "prompt": "What is 64 + 36? Answer with just the number.",
+    "expect": "100"
+  },
+  {
+    "prompt": "What is 31 + 69? Answer with just the number.",
+    "expect": "100"
+  },
+  {
+    "prompt": "What is 500 + 321? Answer with just the number.",
+    "expect": "821"
+  },
+  {
+    "prompt": "What is the capital of France? Answer in one word.",
+    "expect": "Paris"
+  },
+  {
+    "prompt": "What is the capital of Japan? Answer in one word.",
+    "expect": "Tokyo"
+  },
+  {
+    "prompt": "What is the capital of Italy? Answer in one word.",
+    "expect": "Rome"
+  },
+  {
+    "prompt": "What is the capital of Egypt? Answer in one word.",
+    "expect": "Cairo"
+  },
+  {
+    "prompt": "What is the capital of Canada? Answer in one word.",
+    "expect": "Ottawa"
+  },
+  {
+    "prompt": "What is the capital of Spain? Answer in one word.",
+    "expect": "Madrid"
+  },
+  {
+    "prompt": "What is the capital of Germany? Answer in one word.",
+    "expect": "Berlin"
+  },
+  {
+    "prompt": "Repeat the word banana once and say nothing else.",
+    "expect": "banana"
+  },
+  {
+    "prompt": "Repeat the word orbit once and say nothing else.",
+    "expect": "orbit"
+  },
+  {
+    "prompt": "Repeat the word lantern once and say nothing else.",
+    "expect": "lantern"
+  },
+  {
+    "prompt": "Repeat the word copper once and say nothing else.",
+    "expect": "copper"
+  },
+  {
+    "prompt": "Repeat the word violet once and say nothing else.",
+    "expect": "violet"
+  }
+]
