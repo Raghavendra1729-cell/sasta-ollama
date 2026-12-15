@@ -32,6 +32,7 @@ export function useServerStats({ fast }: { fast: boolean }): ServerState {
   const [history, setHistory] = useState<Sample[]>([]);
   const [authFailures, setAuthFailures] = useState(0);
   const poller = useRef<Poller | null>(null);
+  const needsSecret = useRef(false);
   const fastRef = useRef(fast);
   fastRef.current = fast;
 
@@ -65,6 +66,7 @@ export function useServerStats({ fast }: { fast: boolean }): ServerState {
         if (err instanceof ApiError && err.status === 401) {
           setAuthFailures((n) => n + 1);
           setStatus('needs-secret');
+          needsSecret.current = true;
           p.stop();
         } else if (err instanceof ApiError && err.status === 503) setStatus('loading');
         else setStatus('unreachable');
@@ -75,7 +77,10 @@ export function useServerStats({ fast }: { fast: boolean }): ServerState {
     const interval = () => pollMs(fastRef.current);
     const p = createPoller(tick, interval);
     poller.current = p;
-    const sync = () => (visible() ? p.restart() : p.stop());
+    const sync = () => {
+      if (!visible()) p.stop();
+      else if (!needsSecret.current) p.restart();
+    };
     sync();
     document.addEventListener('visibilitychange', sync);
     return () => {
@@ -86,6 +91,7 @@ export function useServerStats({ fast }: { fast: boolean }): ServerState {
   }, []);
 
   const retry = useCallback(() => {
+    needsSecret.current = false;
     if (visible()) poller.current?.restart();
   }, []);
   return { status, health, stats: snapshot?.stats ?? null, snapshot, history, retry, authFailures };
