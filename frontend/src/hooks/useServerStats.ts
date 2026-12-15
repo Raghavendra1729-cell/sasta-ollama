@@ -5,7 +5,7 @@ import { pushSample, type Sample } from '../lib/history';
 import { createPoller, type Poller } from '../lib/poller';
 import type { LiveSnapshot } from '../lib/timeline';
 
-export type ServerStatus = 'loading' | 'ready' | 'error' | 'unreachable' | 'needs-secret';
+export type ServerStatus = 'connecting' | 'loading' | 'ready' | 'error' | 'unreachable' | 'needs-secret';
 
 export interface ServerState {
   status: ServerStatus;
@@ -26,7 +26,7 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
 const visible = () => document.visibilityState === 'visible';
 
 export function useServerStats({ fast }: { fast: boolean }): ServerState {
-  const [status, setStatus] = useState<ServerStatus>('loading');
+  const [status, setStatus] = useState<ServerStatus>('connecting');
   const [health, setHealth] = useState<Health | null>(null);
   const [snapshot, setSnapshot] = useState<LiveSnapshot | null>(null);
   const [history, setHistory] = useState<Sample[]>([]);

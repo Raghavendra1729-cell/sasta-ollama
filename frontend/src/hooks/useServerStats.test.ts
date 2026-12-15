@@ -23,6 +23,7 @@ describe('useServerStats', () => {
       })
     );
     const { result } = renderHook(() => useServerStats({ fast: true }));
+    expect(result.current.status).toBe('connecting');
     await vi.waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.stats).not.toBeNull();
     expect(result.current.history).toHaveLength(1);

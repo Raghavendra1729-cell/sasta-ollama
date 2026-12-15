@@ -11,6 +11,7 @@ const TABS: Array<{ id: ViewId; label: string }> = [
 ];
 
 const STATUS_TEXT = {
+  connecting: 'Connecting',
   ready: 'Ready',
   loading: 'Loading model',
   error: 'Model failed to load',
@@ -51,7 +52,7 @@ export const Header = memo(function Header({ view, onSelect, status, model: mode
           <span className="brand-name">Sasta Ollama</span>
           <span className="brand-model" title={modelId ?? undefined}>
             <span className={`dot dot-${status}`} aria-hidden="true" />
-            <span className="brand-model-name">{model || 'no model'}</span>
+            <span className="brand-model-name">{model || (status === 'connecting' ? '' : 'no model')}</span>
             <span className="brand-status">{STATUS_TEXT[status]}</span>
           </span>
         </div>
