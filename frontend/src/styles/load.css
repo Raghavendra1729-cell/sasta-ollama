@@ -173,9 +173,18 @@
   fill: var(--n-0);
 }
 
-.tl-idle {
+.timeline-idle {
+  margin: 8px 0 0;
+  min-height: 36px;
   font-size: var(--t-sm);
-  fill: var(--n-600);
+  line-height: var(--lh-sm);
+  color: var(--n-600);
+}
+
+@media (min-width: 560px) {
+  .timeline-idle {
+    min-height: 18px;
+  }
 }
 
 .queue {
@@ -270,6 +279,7 @@
 
 .runs {
   width: 100%;
+  min-width: 440px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--t-sm);
@@ -299,8 +309,13 @@
 }
 
 .runs-measured {
+  display: block;
   color: var(--n-600);
-  white-space: nowrap;
+}
+
+.runs-scroll {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .load-side {

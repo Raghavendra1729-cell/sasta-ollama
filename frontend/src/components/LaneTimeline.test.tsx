@@ -85,7 +85,8 @@ describe('LaneTimeline geometry', () => {
     const done = segs('decode')[0];
     expect(done.getAttribute('data-live')).toBe('false');
     expect(right(done)).toBeLessThan(RIGHT);
-    screen.getByText('60 tok');
+    screen.getByText('60+ tok');
+    expect(done.parentElement!.querySelector('title')!.textContent).toMatch(/at least 60 tokens/);
   });
 
   it('gives a request first seen decoding no prefill rect and clips it at the window start', () => {
@@ -97,7 +98,7 @@ describe('LaneTimeline geometry', () => {
   it('draws nothing for a request that ended at the window start', () => {
     render(view([[0, stats([['a', 5]])], [1000, stats([])], [20_000, stats([])]]));
     expect(document.querySelectorAll('rect[data-phase]')).toHaveLength(0);
-    screen.getByText(/Waiting for requests/);
+    expect(screen.getByText(/Waiting for requests/).closest('svg')).toBeNull();
   });
 
   it('puts overlapping requests on different rows', () => {

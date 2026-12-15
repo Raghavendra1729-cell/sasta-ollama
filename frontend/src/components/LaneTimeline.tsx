@@ -36,8 +36,14 @@ const sampleNote = (ms: number) =>
     ? 'Sampled every 0.25 s, so start and end times are within a quarter second.'
     : `Sampled every ${Math.round(ms / 100) / 10} s, so start and end times are within ${ms >= 2000 ? 'a couple of seconds' : 'a second'}.`;
 
-const phaseTitle = (id: string, seg: Seg, tokens: number) =>
-  `Request ${id.slice(-6)}, ${seg.phase === 'prefill' ? 'reading the prompt' : `writing, ${tokens} ${tokens === 1 ? 'token' : 'tokens'}`}`;
+const phaseTitle = (id: string, seg: Seg, tokens: number, live: boolean) =>
+  `Request ${id.slice(-6)}, ${
+    seg.phase === 'prefill'
+      ? 'reading the prompt'
+      : live
+        ? `writing, ${tokens} ${tokens === 1 ? 'token' : 'tokens'}`
+        : `wrote at least ${tokens} ${tokens === 1 ? 'token' : 'tokens'} (last server sample, the final count can be a few higher)`
+  }`;
 
 function useThrottled(text: string, ms: number): string {
   const [said, setSaid] = useState(text);
@@ -146,7 +152,7 @@ function Chart({ timeline, now, windowMs, sampleMs }: LaneTimelineProps) {
             <g key={track.id} data-track={track.id} data-lane={track.lane} data-live={track.live}>
               {segs.map((seg) => {
                 const y = rowY(track.lane) + 2;
-                const text = seg.phase === 'decode' && seg.w > LABEL_MIN_W ? `${track.generated} tok` : null;
+                const text = seg.phase === 'decode' && seg.w > LABEL_MIN_W ? `${track.generated}${track.live ? '' : '+'} tok` : null;
                 const textW = text ? text.length * CHAR_W : 0;
                 const edge = seg.x + seg.w;
                 const inside = seg.w >= textW + 2 * PAD;
@@ -154,7 +160,7 @@ function Chart({ timeline, now, windowMs, sampleMs }: LaneTimelineProps) {
                 const place = !text ? null : inside ? 'in' : room >= textW ? 'out' : null;
                 return (
                   <g key={seg.phase}>
-                    <title>{phaseTitle(track.id, seg, track.generated)}</title>
+                    <title>{phaseTitle(track.id, seg, track.generated, track.live)}</title>
                     <rect
                       x={seg.x}
                       y={y}
@@ -180,16 +186,14 @@ function Chart({ timeline, now, windowMs, sampleMs }: LaneTimelineProps) {
               })}
             </g>
           ))}
-          {drawn.every((d) => d.segs.length === 0) && (
-            <text x={LABEL_W + plotW / 2} y={plotH / 2 + 4} textAnchor="middle" className="tl-idle">
-              Waiting for requests. Start a run below or send load from a terminal.
-            </text>
-          )}
           <text x={LABEL_W} y={plotH + 16} className="tl-tick">{`${windowS} s ago`}</text>
           <text x={LABEL_W + plotW / 2} y={plotH + 16} textAnchor="middle" className="tl-tick">{`${windowS / 2} s ago`}</text>
           <text x={width} y={plotH + 16} textAnchor="end" className="tl-tick">now</text>
         </svg>
       </div>
+      <p className="timeline-idle">
+        {drawn.every((d) => d.segs.length === 0) && 'Waiting for requests. Start a run below or send load from a terminal.'}
+      </p>
 
       <div className="queue">
         <span key={flash} className="queue-squares" data-flashing={flash > 0} onAnimationEnd={() => setFlash(0)}>
