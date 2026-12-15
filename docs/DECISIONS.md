@@ -1,0 +1,113 @@
+# Decisions
+
+Each entry says what I picked, the alternative I did not pick, and why. Numbers are in TESTING.md and the README, each from a file in `bench/results/`.
+
+## D1. My own batch KV cache: left padding, a position per row
+
+**Picked.** Qwen2's attention only touches its cache through `offset` (for RoPE), `update_and_fetch` and `make_mask`, so I wrote a cache class with those three members and left the model code alone. Rows are left-padded so every row's newest token sits in the same column, and `offset` is an array with each row's real length. `mx.fast.rope` accepts an array offset, so each row's next token gets the position it would have alone. The mask hides each row's padding.
+
+**Alternative.** Right padding with one shared counter: the shorter rows would get wrong positions. mlx-lm's own `BatchKVCache`: it exists in the installed version and uses the same idea, but writing the batch cache was the point of the project. Mine differs in small ways: the padding is Python ints, and a new row arrives as a finished single-row cache instead of being prefilled inside the batch.
+
+## D2. Prefill: requests that arrive together share one forward pass
+
+**Picked.** Each loop turn admits a group: waiting requests in arrival order, while they fit the free batch slots and `PREFILL_CHUNK_SIZE` token positions (rows times the longest prompt), and while they all miss the prefix cache or all hit the same entry. The group runs as one right-padded forward pass on a plain mlx-lm cache. Padding at the end of a row is never seen by its real tokens under the causal mask. Each row's real columns are then cut out and added to the batch as a new row. A prompt bigger than the budget is prefilled alone, one chunk per turn, with a decode step for the running rows in between.
+
+**Alternative.** One request per turn, which was the first version: a burst of 8 short prompts became 8 single-row passes, each followed by a decode step, and time to first token grew in a staircase. Putting prefill tokens and decode tokens in the same forward pass under one budget, as vLLM does: it needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do, so it would mean writing my own attention. Batching long prompts together: a long prompt is already compute-bound, so a second one in the same pass makes the first caller wait for both and gains little.
+
+**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller `PREFILL_CHUNK_SIZE` makes that pause shorter and the prompt slower to read. The `long-burst` file shows the pause (the largest gap between streamed chunks), see TESTING.md.
+
+## D3. Prefill never computes the output head
+
+**Picked.** Prefill runs the prompt except its last token and evaluates only the cache. The last prompt token is fed by the next shared decode step, which produces the request's first generated token together with every other row's next token.
+
+**Alternative.** Asking prefill for the last position's logits; see Why.
+
+**Why.** Under lazy evaluation the vocabulary projection (151,936 outputs per position) only runs if its result is evaluated. Asking for the last position's logits still computed the head for every position in the chunk. Not evaluating the logits at all is the simplest way to skip it, and the first token costs no extra forward pass.
+
+## D4. Decode runs one step ahead of the CPU
+
+**Picked.** Each turn starts step n+1 on the GPU with `mx.async_eval`, built from step n's sampled tokens while they are still an `mx.array`, then reads step n's tokens with one `.tolist()` and does the per-row Python work (detokenizing, stop strings, sending events) while the GPU runs. A row that finished in step n is removed afterwards, so its step n+1 is wasted. Joins and leaves build the new batch arrays lazily and are evaluated with the next step. Before a prefill chunk the step in flight is read first, so a slow prefill never holds back tokens that are already computed.
+
+**Alternative.** Evaluating each step before building the next: simpler, but the GPU sits idle during all the Python work. mlx-lm's generator pipelines the same way.
+
+## D5. One sampling graph for the whole batch
+
+**Picked.** Greedy rows, temperature, top-k and top-p for every row are one lazy graph over the `(rows, vocab)` logits, with the settings as per-row arrays. The sort for top-k/top-p only runs when some row needs it, and top-5 candidates only when some row asked for `debug`. The whole step is read with one sync.
+
+**Alternative.** Sampling row by row: the default request (temperature 0.7, top_p 0.9) paid a full-vocabulary sort and a blocking `.item()` per row per step.
+
+## D6. One GPU thread
+
+**Picked.** One thread owns the model, the batch and every forward pass. The API hands requests in through a bounded queue and gets events back through a per-request asyncio queue.
+
+**Alternative.** Several threads calling the model: no gain on one GPU, and the batch would need locks around every step. A separate model process: no GIL sharing, but every token would cross a process boundary.
+
+## D7. Limits: wait for a slot, 429 for a full queue
+
+**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX's buffer cache is cleared every 256 decode steps, and `/v1/stats` shows both active and cache memory.
+
+**Alternative.** The earlier memory check, which paused admission above a `MEMORY_LIMIT_GB`: with the default limit and these sizes it could never fire, and it ignored the buffer cache and other processes, so it looked like protection without being any.
+
+## D8. Prefix cache for system prompts only
+
+**Picked.** An LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a clone and prefills only the rest; on a miss, prefill stops at the end of the system prompt once to save it. D1's per-row positions are what let any row reuse an entry.
+
+**Alternative.** Caching whole conversations including the answer, as `mlx_lm.server` does: it helps a client that repeats or continues a conversation, needs a prefix tree and more memory, and my callers (the gateway and Diablo) mostly share a system prompt rather than whole prompts.
+
+## D9. Refuse what I do not implement
+
+**Picked.** `response_format` other than plain text, `tools`, `tool_choice`, `functions`, `logprobs`, `logit_bias`, presence and frequency penalties and `seed` get a 400 with code `unsupported_parameter` and the field in `param`. Harmless fields such as `user` and `metadata` are ignored. Invalid bodies are 400 and an unknown model is 404, as OpenAI does. The defaults that differ from OpenAI's (temperature 0.7, top_p 0.9, `max_tokens` 256) are listed in API.md.
+
+**Alternative.** Dropping unknown fields silently, as the first version did; or implementing constrained decoding (a JSON grammar over the 151,936-token vocabulary), which is out of scope.
+
+**Why.** Before, these fields were dropped silently, so a client asking for JSON got prose with a 200 and could not tell. A gateway can send a 400 to another provider. Constrained decoding (a JSON grammar over the 151,936-token vocabulary) is out of scope.
+
+## D10. Failures stay as small as they can
+
+**Picked.** An error in one row's own work (detokenizing, stop strings, sending events) fails only that row. An error while prefilling fails only the requests in that pass. An error in the shared decode or sampling step fails every running row and resets the batch, because the shared cache can no longer be trusted. The loop keeps running.
+
+**Alternative.** Failing the whole batch on any error. It is simpler, but one bad stop string would kill the other healthy requests.
+
+## D11. What "same answer" means
+
+**Picked.** At temperature 0 a request must give the same tokens alone and in a batch. The one allowed difference is a flip at a float16 near-tie: the solo run's top two logits are at most 0.05 apart (float16 values near 20 are 0.0156 apart) and the batch picked the runner-up. The real-model test prints where it happened. I allowed this after a join test flipped at a gap of 0.0156: the same flip happens on the older code too when the join lands on a different step, because the padding changes the order of additions in attention.
+
+**Alternative.** Requiring identical tokens always. That fails on float16 near-ties, which the join test showed, and no change to my code would fix it.
+
+## D12. Batching off is the same loop with a batch of 1
+
+**Picked.** `BATCHING=off` sets the batch size to 1, so the load test compares batching against the same code instead of a second engine.
+
+**Alternative.** A separate one-at-a-time engine for the baseline. That is two code paths, and the comparison would partly measure the difference between them.
+
+## D13. Limits only protect this Mac; rate limiting belongs to the gateway
+
+**Picked.** Sasta keeps only the limits that protect the machine it runs on: batch size, queue length (429 with `Retry-After` when full), context length, and message and body size. It has no keys per client and no per-client rate limits; my gateway does that. The server binds to `127.0.0.1`, and a Docker container reaches it through `host.docker.internal`. An optional `SHARED_SECRET` guards `/v1/*` and `/metrics`, sent as `X-Shared-Secret` or as a bearer token so an OpenAI client's `api_key` works. Clients get generic error messages; the log keeps the exception.
+
+**Alternative.** Per-client token buckets inside Sasta: it would repeat what the gateway already does, and Sasta sees one caller, the gateway, not the real users.
+
+## D14. Cheap checks before tokenizing
+
+**Picked.** The body size cap, message count and length caps and the queue-room check all run before the prompt is tokenized, and tokenizing runs in a worker thread. `scripts/tokenizer_thread_check.py` showed the installed tokenizer gives identical results when shared across 8 threads: 15,360 encodes, 0 mismatches (`bench/results/tokenizer-thread-check.json`).
+
+**Why.** The first version tokenized on the event loop before any check, so one huge body stalled every stream, and a request about to get 429 still paid for tokenizing.
+
+## D15. A 1 ms GIL switch interval
+
+**Picked.** The server calls `sys.setswitchinterval(0.001)` at start, and the route drains every queued event for a request at once.
+
+**Alternative.** Python's default 5 ms switch interval.
+
+**Why.** The GPU thread gives up the GIL on every MLX sync. With the default 5 ms interval it could wait behind the event loop formatting SSE chunks. With one sync per step (D4, D5) this matters less than when it was added, and I have not measured it again.
+
+## D16. What the benchmark compares
+
+**Picked.** My server with batching on and off, and `mlx_lm.server` on the same model file. Every request in a run uses a different question from `bench/questions.txt`, so no server can answer from a cache of a repeated prompt; `mlx_lm.server` runs with `--prompt-cache-size 0` in the `distinct` scenario and with its default cache in `shared-system`, where reusing a shared prefix is fair. Tokens are counted for both servers by encoding the returned text with the model's tokenizer, because `mlx_lm.server`'s usage counts the final stop token and mine does not. Percentiles are only reported where the sample supports them.
+
+**Alternative.** Every user sending the same few prompts, which is what the first version of my load test did. It let `mlx_lm.server` answer repeats from its whole-conversation cache while mine read them again, so those results are deleted (incidents.md). I also did not compare with Ollama: it is not installed here, and it would be a different model file and runtime.
+
+## Limits I accept
+
+- Batching raises total throughput, not the speed of one request.
+- First come, first served: a long answer keeps its slot until it ends.
+- One model, one Mac.
