@@ -1,9 +1,11 @@
 import ipaddress
 import logging
 import sys
+import threading
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 
+import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -85,13 +87,22 @@ def create_app(
 app = create_app()
 
 
-if __name__ == "__main__":
-    import uvicorn
+class Server(uvicorn.Server):
+    """uvicorn runs the lifespan shutdown only after every open request has ended, so the GPU
+    loop is stopped as soon as the stop signal arrives and running requests end with
+    shutting_down instead of holding the server open until their last token."""
 
-    uvicorn.run(
-        "app.main:app",
-        host=settings.host,
-        port=settings.port,
-        log_config=None,
-        access_log=False,
+    def handle_exit(self, sig, frame) -> None:
+        threading.Thread(target=self.config.app.state.host.shutdown, daemon=True).start()
+        super().handle_exit(sig, frame)
+
+
+def serve(app: FastAPI, config: Settings) -> None:
+    options = uvicorn.Config(
+        app, host=config.host, port=config.port, log_config=None, access_log=False
     )
+    Server(options).run()
+
+
+if __name__ == "__main__":
+    serve(app, settings)

@@ -87,7 +87,7 @@ A thread-safe LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). 
 - Error in one row's own work (detokenizer, stop strings, sending): that row gets an error event; the batch goes on.
 - Error while prefilling: the requests in that pass get an error event.
 - Error in the shared decode or sampling step: every running row gets an error event and the batch is reset. The loop goes on.
-- Shutdown: every request is cancelled, and those still running get an error event with code `shutting_down` (a non-stream request answers 503); later submits are refused with 503.
+- Shutdown: the GPU loop stops as soon as the stop signal arrives, without waiting for open requests to end; requests that are waiting or running get an error event with code `shutting_down` (a non-stream request answers 503); later submits are refused with 503.
 
 ## Known limits
 

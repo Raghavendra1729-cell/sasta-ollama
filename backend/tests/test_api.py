@@ -2,9 +2,14 @@ import asyncio
 import dataclasses
 import json
 import logging
+import signal
+import socket
+import subprocess
+import sys
 import threading
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -564,6 +569,52 @@ def test_non_stream_request_in_flight_at_shutdown_is_503():
     response = result["response"]
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "shutting_down"
+
+
+SERVE_FAKE = """
+import dataclasses, sys
+from app.config import settings
+from app.main import create_app, serve
+from tests.fakes import FakeModel
+from tests.test_scheduler import make_engine
+
+model = FakeModel()
+model.delay_s = 0.01
+config = dataclasses.replace(settings, port=int(sys.argv[1]), host="127.0.0.1", shared_secret="")
+serve(create_app(lambda c: make_engine(model), config), config)
+"""
+
+
+def test_stop_signal_ends_a_running_stream_with_shutting_down():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    backend = __file__.rsplit("/tests/", 1)[0]
+    command = [sys.executable, "-c", SERVE_FAKE, str(port)]
+    server = subprocess.Popen(command, cwd=backend, stderr=subprocess.DEVNULL)
+    try:
+
+        def loaded():
+            try:
+                return httpx.get(f"{base}/health").json()["model_loaded"]
+            except httpx.TransportError:
+                return False
+
+        wait_until(loaded, "the server to start")
+        lines = []
+        body = {**CHAT, "max_tokens": 300, "stream": True}
+        with httpx.stream("POST", base + URL, json=body, timeout=30) as response:
+            for line in response.iter_lines():
+                if line:
+                    lines.append(line)
+                if len(lines) == 5:
+                    server.send_signal(signal.SIGINT)
+        server.wait(timeout=10)
+    finally:
+        server.kill()
+    assert lines[-1] == "data: [DONE]"
+    assert json.loads(lines[-2][5:])["error"]["code"] == "shutting_down"
 
 
 def test_emit_after_the_event_loop_closed_drops_the_event():
