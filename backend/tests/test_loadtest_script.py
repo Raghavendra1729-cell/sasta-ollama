@@ -45,3 +45,54 @@ def test_model_list_failure_says_what_to_check(loadtest):
 
 def test_built_in_self_test_passes(loadtest):
     loadtest.self_test()
+
+
+def test_shared_secret_from_the_environment_is_sent(loadtest, monkeypatch):
+    monkeypatch.setenv("SHARED_SECRET", "s3cret")
+    assert loadtest.auth_headers() == {"X-Shared-Secret": "s3cret"}
+    monkeypatch.setenv("SHARED_SECRET", "")
+    assert loadtest.auth_headers() == {}
+
+
+def test_model_list_401_asks_for_the_secret(loadtest):
+    import asyncio
+
+    import httpx
+
+    def refused(request):
+        return httpx.Response(401, json={"error": {"message": "Missing or wrong secret."}})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(refused)) as client:
+            await loadtest.first_model_id(client, "http://h:1/v1")
+
+    with pytest.raises(SystemExit, match="SHARED_SECRET"):
+        asyncio.run(run())
+
+
+@pytest.fixture(scope="module")
+def prefix_check():
+    import sys
+
+    sys.path.insert(0, str(SCRIPT.parent))
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "prefix_cache_check", SCRIPT.parent / "prefix_cache_check.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(SCRIPT.parent))
+    return module
+
+
+def test_prefix_check_stops_on_an_error_frame(prefix_check):
+    import httpx
+
+    def broken_stream(request):
+        body = 'data: {"error": {"message": "inference failed", "code": "inference_failed"}}\n\n'
+        return httpx.Response(200, text=body + "data: [DONE]\n\n")
+
+    with httpx.Client(transport=httpx.MockTransport(broken_stream)) as client:
+        with pytest.raises(SystemExit, match="inference failed"):
+            prefix_check.stream_once(client, "http://h:1/v1", "m")

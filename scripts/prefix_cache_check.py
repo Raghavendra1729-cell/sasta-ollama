@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import httpx
-from loadtest import normalize_url
+from loadtest import auth_headers, model_id_from, normalize_url
 
 PARAGRAPH = (
     "You are a support assistant for a small public library. The library lends books, "
@@ -42,6 +42,8 @@ def stream_once(client, url, model):
             if not line.startswith("data:") or line.endswith("[DONE]"):
                 continue
             chunk = json.loads(line[5:])
+            if chunk.get("error"):
+                raise SystemExit(f"the stream failed: {chunk['error'].get('message')}")
             if chunk.get("usage"):
                 prompt_tokens = chunk["usage"]["prompt_tokens"]
             for choice in chunk.get("choices") or []:
@@ -50,6 +52,8 @@ def stream_once(client, url, model):
                     if ttft is None:
                         ttft = (time.perf_counter() - start) * 1000
                     text += piece
+    if ttft is None:
+        raise SystemExit("the stream ended without any text")
     return ttft, text, prompt_tokens
 
 
@@ -60,8 +64,9 @@ def main():
     parser.add_argument("--out", default="bench/results")
     args = parser.parse_args()
     args.url = normalize_url(args.url)
-    with httpx.Client(timeout=httpx.Timeout(None, connect=10)) as client:
-        model = args.model or client.get(f"{args.url}/models").json()["data"][0]["id"]
+    timeout = httpx.Timeout(None, connect=10)
+    with httpx.Client(timeout=timeout, headers=auth_headers()) as client:
+        model = args.model or model_id_from(client.get(f"{args.url}/models"), args.url)
         cleared = client.post(f"{args.url}/cache/clear")
         if cleared.status_code != 200:
             print(f"cache/clear returned {cleared.status_code}; the first request may not be cold")

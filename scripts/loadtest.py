@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import platform
 import random
 import re
@@ -672,22 +673,39 @@ async def run_soak(client, args, model, tokenizer, allocator, user_counts, label
     write_result(args, model, label, tok_name, payload)
 
 
-async def first_model_id(client, url):
+def auth_headers():
+    secret = os.environ.get("SHARED_SECRET")
+    return {"X-Shared-Secret": secret} if secret else {}
+
+
+def model_id_from(response, url):
+    if response.status_code == 401:
+        raise SystemExit(f"{url}/models answered 401; set SHARED_SECRET to the server's secret")
     try:
-        response = await client.get(f"{url}/models")
         return response.json()["data"][0]["id"]
-    except (httpx.HTTPError, ValueError, KeyError, IndexError) as error:
+    except (ValueError, KeyError, IndexError, TypeError) as error:
         raise SystemExit(
             f"cannot read the model list from {url}/models ({type(error).__name__}); "
             "check --url, it should look like http://127.0.0.1:8000/v1"
         ) from error
 
 
+async def first_model_id(client, url):
+    try:
+        response = await client.get(f"{url}/models")
+    except httpx.HTTPError as error:
+        raise SystemExit(
+            f"cannot read the model list from {url}/models ({type(error).__name__}); "
+            "check --url, it should look like http://127.0.0.1:8000/v1"
+        ) from error
+    return model_id_from(response, url)
+
+
 async def main_async(args):
     user_counts = [int(u) for u in args.users.split(",")]
     questions = load_questions(args.questions)
     timeout = httpx.Timeout(None, connect=10)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with httpx.AsyncClient(timeout=timeout, headers=auth_headers()) as client:
         model = args.model
         if model is None:
             model = await first_model_id(client, args.url)
