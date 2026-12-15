@@ -124,7 +124,7 @@ For a finding, I bump the dependency first. If I cannot, I add the ID to `.trivy
 |---|---|---|---|
 | `sasta_requests_total` | counter | `status` = `ok`, `error`, `cancelled`, `rejected` | requests by outcome; `rejected` is the 429s |
 | `sasta_tokens_generated_total` | counter | none | tokens produced; its rate is tokens/sec |
-| `sasta_active_requests` | gauge | none | requests in the batch (decoding or prefilling) |
+| `sasta_active_requests` | gauge | none | requests decoding in the batch |
 | `sasta_waiting_requests` | gauge | none | requests in the queue |
 | `sasta_ttft_seconds` | histogram | `le` | time to first token (`_bucket`, `_sum`, `_count`) |
 | `sasta_memory_bytes` | gauge | none | MLX active memory now |

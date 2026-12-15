@@ -85,7 +85,7 @@ What these files show:
 - No soak run with the current method, so I have not checked a long run for errors or memory growth.
 - The `long-burst` comparison was measured with the old script, which gave my server a cached system prompt, and I have not rerun it with the fixed one. It is also one session per server, 3 runs each, about three hours apart, and I do not know why `mlx_lm.server` refused connections at 8 users there.
 - First come, first served: a long answer holds its batch slot until it ends, and a long prompt pauses the running requests while it is read.
-- One model, one Mac, not hosted anywhere. There is no tunnel for a gateway outside this Mac (the idea is in the runbook).
+- One model, one Mac, not hosted anywhere. There is no tunnel for a gateway outside this Mac (the idea is in [docs/DEPLOY.md](docs/DEPLOY.md)).
 - `tools`, `response_format`, `logprobs`, `n > 1` and similar fields are not implemented (400).
 - The UI has unit and component tests but no automated browser test. The screenshots above are from the UI served by the running server.
 
