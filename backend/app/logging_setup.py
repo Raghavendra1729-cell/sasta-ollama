@@ -9,13 +9,14 @@ request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("request_id
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
+        fields = getattr(record, "fields", {})
         entry = {
-            **getattr(record, "fields", {}),
+            **fields,
             "ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "logger": record.name,
             "msg": record.getMessage(),
-            "request_id": request_id_var.get(),
+            "request_id": fields.get("request_id") or request_id_var.get(),
         }
         if record.exc_info:
             entry["exc_info"] = self.formatException(record.exc_info)

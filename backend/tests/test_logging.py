@@ -111,3 +111,14 @@ def test_logs_go_to_stdout(capsys):
     captured = capsys.readouterr()
     assert "to stdout" in captured.out
     assert "to stdout" not in captured.err
+
+
+def test_request_id_given_in_fields_is_kept_outside_a_request():
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    logger = logging.getLogger("test_gpu_thread_request_id")
+    logger.addHandler(handler)
+    logger.propagate = False
+    logger.error("row failed", extra={"fields": {"request_id": "req_gpu"}})
+    assert json.loads(stream.getvalue())["request_id"] == "req_gpu"

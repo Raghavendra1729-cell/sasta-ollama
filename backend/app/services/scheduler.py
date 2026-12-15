@@ -352,7 +352,7 @@ class BatchScheduler:
         try:
             self._decode_pipelined()
         except Exception:
-            logger.exception("decode step failed", extra={"fields": {"batch": len(self._active)}})
+            logger.exception("decode step failed", extra={"fields": self._active_ids()})
             self._fail_everything(INFERENCE_FAILED, include_prefilling=False)
 
     def _decode_pipelined(self) -> None:
@@ -383,8 +383,11 @@ class BatchScheduler:
             if self._inflight is not None:
                 self._inflight.emitted = True
         except Exception:
-            logger.exception("emit failed", extra={"fields": {"batch": len(self._active)}})
+            logger.exception("emit failed", extra={"fields": self._active_ids()})
             self._fail_everything(INFERENCE_FAILED, include_prefilling=False)
+
+    def _active_ids(self) -> dict[str, Any]:
+        return {"batch": len(self._active), "request_ids": [r.id for r in self._active]}
 
     def _launch_step(self, previous: InFlight | None) -> InFlight:
         rows = list(self._active)

@@ -454,7 +454,7 @@ def test_eos_is_not_emitted(scheduler_factory):
     assert sink.tokens == reference[:first_eos]
 
 
-def test_decode_error_fails_all_active_requests_and_loop_survives(scheduler_factory):
+def test_decode_error_fails_all_active_requests_and_loop_survives(scheduler_factory, caplog):
     model = FakeModel()
     model.delay_s = 0.003
     scheduler = scheduler_factory(engine=make_engine(model))
@@ -478,6 +478,8 @@ def test_decode_error_fails_all_active_requests_and_loop_survives(scheduler_fact
     assert isinstance(third_sink.done, DoneEvent)
     assert third_sink.tokens == solo("x" * 30, 20)
     assert scheduler.stats()["totals"]["errors"] == 2
+    failure = next(r for r in caplog.records if r.getMessage() == "decode step failed")
+    assert set(failure.fields["request_ids"]) == {"hello world", "the quick brown fox"}
 
 
 def test_prefill_error_fails_only_that_request(scheduler_factory):
