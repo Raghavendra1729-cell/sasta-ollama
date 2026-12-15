@@ -1375,3 +1375,36 @@ def test_a_failing_group_lookup_fails_that_request_and_loses_nothing(
     second_sink.wait()
     assert isinstance(first_sink.done, ErrorEvent)
     assert isinstance(second_sink.done, DoneEvent)
+
+
+def test_group_formed_on_a_cached_prefix_that_is_cleared_keeps_the_prefill_budget(
+    scheduler_factory, monkeypatch
+):
+    model = FakeModel()
+    engine = make_engine(model, chunk=16)
+    scheduler = scheduler_factory(engine=engine, max_batch=8)
+    prefix = [3, 9, 14, 20, 5, 7, 11, 2, 6, 8]
+    seed, seed_sink = request(ids=[*prefix, 11, 12], max_tokens=2, prefix_len=len(prefix))
+    scheduler.submit(seed)
+    seed_sink.wait()
+    model.prefill_shapes.clear()
+    take_group = scheduler._take_group
+    cleared = []
+
+    def take_then_clear():
+        group = take_group()
+        if not cleared:
+            cleared.append(len(group))
+            engine.prefix_cache.clear()
+        return group
+
+    monkeypatch.setattr(scheduler, "_take_group", take_then_clear)
+    suffixes = [[1, 2], [4, 5], [6, 8]]
+    pairs = [request(ids=[*prefix, *s], max_tokens=6, prefix_len=len(prefix)) for s in suffixes]
+    submit_together(scheduler, pairs)
+    for _, sink in pairs:
+        sink.wait()
+    assert cleared == [3]
+    assert all(b * n <= 16 for b, n in model.prefill_shapes), model.prefill_shapes
+    for suffix, (_, sink) in zip(suffixes, pairs, strict=True):
+        assert sink.tokens == reference_ids([*prefix, *suffix], 6)

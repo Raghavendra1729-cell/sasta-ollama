@@ -107,25 +107,30 @@ class Engine:
                 self.prefix_cache.put(prefill.prefix_key, prefill.cache)
         return prefill.pos >= stop
 
-    def prefill_group(self, group: list[Prefill]) -> None:
+    def prefill_group(self, group: list[Prefill]) -> bool:
         """Prefills prompts that share one cache situation (all miss or all hit the same
         prefix) in a single forward pass. Each row's remaining tokens are right-padded to the
         longest; padding at the end is never seen by real tokens under the causal mask.
-        Afterwards each prefill gets its own cache holding only its real columns."""
+        Afterwards each prefill gets its own cache holding only its real columns.
+        Returns False, without running anything, if the group no longer fits one chunk because
+        its cached prefix went away after it was formed."""
         prefix = self.cached_prefix(group[0].prefix_key)
         already_counted = 1 if prefix is not None else 0
         cached = self.prefix_cache.get(prefix) if prefix is not None else None
         if cached is None:
             prefix = None
         start = len(prefix or ())
+        ends = [len(p.prompt_ids) - 1 for p in group]
+        width = max(end - start for end in ends)
+        if len(group) * width > self.prefill_chunk_size:
+            return False
         looked_up = sum(p.prefix_key is not None for p in group)
         self.prefix_cache.count_lookups(cached is not None, looked_up - already_counted)
-        for p in group:
+        for p, end in zip(group, ends, strict=True):
             p.cached_tokens = start
             p.prefix_hit = prefix is not None
-            p.pos = len(p.prompt_ids) - 1
+            p.pos = end
         rows = [p.prompt_ids[start : p.pos] for p in group]
-        width = max(len(row) for row in rows)
 
         cache = self.cache_factory(self.model)
         if cached is not None:
@@ -148,6 +153,7 @@ class Engine:
                 self.prefix_cache.put(
                     p.prefix_key, self._row_cache(cache, index, len(p.prefix_key))
                 )
+        return True
 
     def _row_cache(self, cache: list, row: int, length: int) -> list:
         out = self.cache_factory(self.model)

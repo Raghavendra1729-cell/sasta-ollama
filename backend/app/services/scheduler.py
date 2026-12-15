@@ -304,12 +304,16 @@ class BatchScheduler:
     def _prefill_group(self) -> None:
         group = [r for r in self._prefilling if not self._finish_if_cancelled(r)]
         try:
-            if group:
-                self.engine.prefill_group([r.prefill for r in group])
+            fits = not group or self.engine.prefill_group([r.prefill for r in group])
         except Exception as exc:
             for request in group:
                 self._fail_prefill(request, exc)
             self._prefilling = []
+            return
+        if not fits:
+            with self._cond:
+                self._waiting.extendleft(reversed(group))
+                self._prefilling = []
             return
         for request in group:
             try:
