@@ -86,15 +86,30 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
       {sentence && <p className="measured-sentence">{sentence}</p>}
 
       <p className="measured-foot">
-        From {used.map((s) => s.file).join(', ')} ({day(newest)}){c.on.maxTokens !== null && c.on.maxTokens === c.off.maxTokens && `, ${int(c.on.maxTokens)} max tokens per request`}.
+        Measured {day(newest)}
+        {c.on.maxTokens !== null && c.on.maxTokens === c.off.maxTokens && `, ${int(c.on.maxTokens)} max tokens per request`}. Results come from these files:
       </p>
+      <ul className="measured-files">
+        {used.map((s) => (
+          <li key={s.file}>
+            <code>{s.file}</code>
+          </li>
+        ))}
+      </ul>
       {c.others.length > 0 && (
-        <p className="measured-foot">
-          Also measured:{' '}
-          {c.others
-            .flatMap((s) => s.levels.map((l) => `${s.label} ${l.users} users ${one(l.totalTokS)} tok/s`))
-            .join(', ')}
-        </p>
+        <details className="measured-others">
+          <summary>Other runs</summary>
+          <ul className="measured-files">
+            {c.others.map((s) => (
+              <li key={s.file}>
+                <code>{s.file}</code>
+                <span className="measured-levels">
+                  {s.levels.map((l) => `${l.users} ${l.users === 1 ? 'user' : 'users'}: ${one(l.totalTokS)} tok/s`).join(', ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

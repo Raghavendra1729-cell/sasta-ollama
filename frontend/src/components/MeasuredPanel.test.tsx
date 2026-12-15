@@ -45,7 +45,7 @@ describe('MeasuredPanel', () => {
 
   it('names the files in the footnote', () => {
     render(<MeasuredPanel comparison={pickComparison(fixture)} />);
-    screen.getByText(/sasta-batching-on-x\.json, sasta-batching-off-x\.json, mlx-lm-server-x\.json/);
+    for (const f of ['sasta-batching-on-x.json', 'sasta-batching-off-x.json', 'mlx-lm-server-x.json']) screen.getByText(f);
   });
 
   it('shows only numbers that exist in the real bench data', () => {
@@ -65,12 +65,13 @@ describe('MeasuredPanel', () => {
     for (const v of [...bars, ...times]) expect(known.has(v!)).toBe(true);
   });
 
-  it('lists the other measured series under Also measured', () => {
+  it('lists the other measured series with their files', () => {
     const extra: BenchSummary = {
       series: [...fixture.series, { ...series('sasta-batching-on-8-users-extra', [157.6], [1495]), levels: [{ users: 8, totalTokS: 157.6, ttftP50Ms: 1495 }] }],
     };
     render(<MeasuredPanel comparison={pickComparison(extra)} />);
-    screen.getByText('Also measured: sasta-batching-on-8-users-extra 8 users 157.6 tok/s');
+    screen.getByText('sasta-batching-on-8-users-extra-x.json');
+    screen.getByText('8 users: 157.6 tok/s');
   });
 
   it('omits max tokens unless on and off agree, and never draws NaN widths', () => {

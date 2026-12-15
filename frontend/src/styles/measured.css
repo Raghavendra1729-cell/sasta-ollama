@@ -163,3 +163,33 @@
   color: var(--n-600);
   overflow-wrap: anywhere;
 }
+
+.measured-files {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-xs);
+  line-height: var(--lh-xs);
+  color: var(--n-600);
+}
+
+.measured-files li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.measured-files code {
+  font-family: var(--mono);
+}
+
+.measured-levels {
+  display: block;
+}
+
+.measured-others summary {
+  cursor: pointer;
+  font-size: var(--t-xs);
+  line-height: var(--lh-xs);
+  color: var(--n-700);
+  padding: 4px 0;
+}

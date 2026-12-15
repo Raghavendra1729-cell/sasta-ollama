@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { promptPlaceholder } from '../lib/keyboard';
 import type { ChatMessage, Sampling } from '../api/types';
 import { InfoTip } from '../components/InfoTip';
 import { NumberField } from '../components/NumberField';
@@ -35,6 +36,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
   const output = useMemo(() => run.steps.map((s) => s.text).join(''), [run.steps]);
   const presetId = PLAYGROUND_SYSTEM_PRESETS.find((p) => p.content === system)?.id ?? 'custom';
   const retryIn = useCountdown(run.error?.status === 429 ? Number(run.error.retryAfter) || 2 : 0, run.error);
+  const [placeholder] = useState(promptPlaceholder);
   const fresh = run.steps.length === 0 && !run.running && run.error === null && run.finish === null;
   const canClear = !run.running && (run.steps.length > 0 || run.error !== null);
 
@@ -139,7 +141,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
             rows={3}
             value={prompt}
             disabled={run.running}
-            placeholder="Ask something. Command-Enter sends."
+            placeholder={placeholder}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
