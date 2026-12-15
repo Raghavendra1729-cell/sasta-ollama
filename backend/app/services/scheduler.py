@@ -193,6 +193,7 @@ class BatchScheduler:
                 "cache_memory_gb": round(cache_bytes / 1e9, 2),
                 "totals": measured["totals"],
                 "ttft_histogram": measured["ttft_histogram"],
+                "itl_histogram": measured["itl_histogram"],
                 "avg_ttft_ms": measured["avg_ttft_ms"],
                 "avg_decode_tps": measured["avg_decode_tps"],
             }
@@ -476,7 +477,7 @@ class BatchScheduler:
         step = request.generated
         request.generated += 1
         itl_ms = request.timing.on_token(first=step == 0)
-        self.metrics.record_token()
+        self.metrics.record_token(itl_ms)
 
         text, stopped = request.output.add(token)
         if text or not stopped:

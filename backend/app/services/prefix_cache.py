@@ -110,6 +110,7 @@ class PrefixKVCache:
             return {
                 "entries": len(self._store),
                 "max_entries": self.max_entries,
+                "memory_bytes": self._total_bytes(),
                 "memory_mb": round(self._total_bytes() / (1024 * 1024), 2),
                 "max_memory_mb": round(self.max_memory_bytes / (1024 * 1024), 1),
                 "hits": self.hits,

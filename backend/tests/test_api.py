@@ -918,3 +918,141 @@ def test_exception_after_the_response_started_is_raised_again():
     with pytest.raises(RuntimeError, match="late failure"):
         asyncio.run(middleware(scope, None, send))
     assert [m["status"] for m in sent if m["type"] == "http.response.start"] == [200]
+
+
+def metric_values(text: str) -> dict[str, float]:
+    values = {}
+    for line in text.splitlines():
+        if line and not line.startswith("#"):
+            name, value = line.rsplit(" ", 1)
+            values[name] = float(value)
+    return values
+
+
+def test_metrics_answers_200_with_model_loaded_0_while_loading():
+    release = threading.Event()
+
+    def slow_loader(config):
+        release.wait(timeout=10)
+        return make_engine(FakeModel())
+
+    api = TestClient(create_app(slow_loader, settings))
+    try:
+        with api:
+            response = api.get("/metrics")
+            assert response.status_code == 200
+            values = metric_values(response.text)
+            assert values["sasta_model_loaded"] == 0
+            assert any(name.startswith("sasta_build_info{") for name in values)
+            assert "sasta_active_requests" not in values
+            release.set()
+            ready(api)
+            assert metric_values(api.get("/metrics").text)["sasta_model_loaded"] == 1
+    finally:
+        release.set()
+
+
+def test_metrics_still_needs_the_secret_while_loading():
+    release = threading.Event()
+
+    def slow_loader(config):
+        release.wait(timeout=10)
+        return make_engine(FakeModel())
+
+    config = dataclasses.replace(settings, shared_secret="s3cret")
+    try:
+        with TestClient(create_app(slow_loader, config)) as api:
+            assert api.get("/metrics").status_code == 401
+            assert api.get("/metrics", headers={"X-Shared-Secret": "s3cret"}).status_code == 200
+    finally:
+        release.set()
+
+
+def test_metrics_has_help_and_type_for_every_family(client):
+    client.post(URL, json={**CHAT, "max_tokens": 3})
+    lines = client.get("/metrics").text.splitlines()
+    families = {line.split()[2] for line in lines if line.startswith("# TYPE")}
+    helped = {line.split()[2] for line in lines if line.startswith("# HELP")}
+    assert families == helped
+    for line in lines:
+        if not line.startswith("#"):
+            name = line.split("{")[0].split(" ")[0]
+            base = name.removesuffix("_bucket").removesuffix("_sum").removesuffix("_count")
+            assert name in families or base in families, name
+
+
+def test_new_metrics_gauges_and_build_info(client):
+    values = metric_values(client.get("/metrics").text)
+    assert values["sasta_model_loaded"] == 1
+    assert values["sasta_max_batch"] == 2
+    assert values["sasta_queue_limit"] == 2
+    assert values["sasta_prefix_cache_entries"] == 0
+    assert values["sasta_prefix_cache_bytes"] == 0
+    build = [n for n in values if n.startswith("sasta_build_info{")]
+    assert len(build) == 1 and 'version="' in build[0] and 'batching="on"' in build[0]
+    assert values[build[0]] == 1
+
+
+def test_inter_token_histogram_counts_gaps_not_first_tokens(client):
+    client.post(URL, json={**CHAT, "max_tokens": 5, "temperature": 0})
+    values = metric_values(client.get("/metrics").text)
+    assert values["sasta_inter_token_seconds_count"] == 4
+    assert values['sasta_inter_token_seconds_bucket{le="+Inf"}'] == 4
+    assert values["sasta_inter_token_seconds_sum"] >= 0
+    assert values["sasta_tokens_generated_total"] == 5
+
+
+def test_prompt_token_counters_split_prefilled_and_cached(client):
+    client.post(URL, json={**CHAT, "max_tokens": 2})
+    stats = client.get("/v1/stats").json()["totals"]
+    values = metric_values(client.get("/metrics").text)
+    assert values["sasta_prompt_tokens_prefilled_total"] == stats["prompt_tokens_prefilled"] > 0
+    assert values["sasta_prompt_tokens_cached_total"] == stats["prompt_tokens_cached"]
+
+
+def test_prefix_cache_metrics_move_on_a_repeated_system_prompt():
+    api, _ = make_client()
+    system = {"role": "system", "content": "You are a careful assistant. " * 20}
+    body = {
+        "messages": [system, {"role": "user", "content": "hi"}],
+        "max_tokens": 2,
+        "temperature": 0,
+    }
+    with api:
+        ready(api)
+        for _ in range(2):
+            assert api.post(URL, json=body).status_code == 200
+        values = metric_values(api.get("/metrics").text)
+        cache = api.get("/v1/stats").json()["prefix_cache"]
+    assert values["sasta_prefix_cache_misses_total"] == cache["misses"] >= 1
+    assert values["sasta_prefix_cache_hits_total"] == cache["hits"] >= 1
+    assert values["sasta_prefix_cache_entries"] == cache["entries"] >= 1
+    assert values["sasta_prefix_cache_bytes"] > 0
+    assert values["sasta_prompt_tokens_cached_total"] > 0
+
+
+def test_rejected_counter_has_the_queue_full_reason():
+    api, tokenizer, model = counting_client()
+    model.gate = threading.Event()
+    try:
+        with api:
+            ready(api)
+            scheduler = api.app.state.host.scheduler
+            threads = [
+                threading.Thread(target=lambda: api.post(URL, json={**CHAT, "max_tokens": 2}))
+                for _ in range(2)
+            ]
+            threads[0].start()
+            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
+            threads[1].start()
+            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
+            assert api.post(URL, json=CHAT).status_code == 429
+            values = metric_values(api.get("/metrics").text)
+            assert values['sasta_rejected_requests_total{reason="queue_full"}'] == 1
+            assert values['sasta_requests_total{status="rejected"}'] == 1
+            assert values["sasta_waiting_requests"] >= 1
+            model.gate.set()
+            for thread in threads:
+                thread.join(timeout=10)
+    finally:
+        model.gate.set()

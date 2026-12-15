@@ -577,6 +577,8 @@ def test_done_stats_and_scheduler_stats(scheduler_factory):
         "cancelled": 0,
         "errors": 0,
         "tokens_generated": 12,
+        "prompt_tokens_prefilled": 11,
+        "prompt_tokens_cached": 0,
     }
     assert snapshot["max_batch"] == 4
     assert snapshot["max_queue"] == 8

@@ -3,6 +3,7 @@ import time
 from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 
+from app import __version__
 from app.api.deps import Host, Scheduler, require_shared_secret
 from app.errors import ApiError
 from app.services.prometheus import PROMETHEUS_CONTENT_TYPE, render_metrics
@@ -35,8 +36,20 @@ async def health(host: Host):
 
 
 @router.get("/metrics", dependencies=[Depends(require_shared_secret)])
-async def metrics(scheduler: Scheduler):
-    return PlainTextResponse(render_metrics(scheduler.stats()), media_type=PROMETHEUS_CONTENT_TYPE)
+async def metrics(host: Host):
+    """Answers 200 while the model loads (or failed to load) with `sasta_model_loaded 0`, so
+    a scraper can tell "up but not ready" from "down"."""
+    scheduler = host.scheduler
+    build = {
+        "version": __version__,
+        "model": host.settings.model_id,
+        "batching": host.settings.batching,
+    }
+    if scheduler is None:
+        text = render_metrics(None, None, build)
+        return PlainTextResponse(text, media_type=PROMETHEUS_CONTENT_TYPE)
+    text = render_metrics(scheduler.stats(), scheduler.engine.prefix_cache.stats(), build)
+    return PlainTextResponse(text, media_type=PROMETHEUS_CONTENT_TYPE)
 
 
 @v1_router.get("/models")
