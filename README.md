@@ -6,7 +6,7 @@ It runs `mlx-community/Qwen2.5-3B-Instruct-4bit` through MLX and speaks the Open
 
 ![The Playground after a reply](docs/images/playground.png)
 
-*The Playground just after a real reply: the output on the left, and on the right each decode step with the five candidate tokens the model weighed and how long the step took.*
+*The Playground just after a real reply: the output on the left, and on the right each decode step with the five candidate tokens the model weighed and how long the step took. It is a single request with alternatives shown.*
 
 ## Run it
 
@@ -26,13 +26,15 @@ The answer is the 3B model's and not a good one; the point is the shape. Setting
 
 ## What the UI shows
 
+Three pages: Playground (click a word to see the other tokens the model considered), Load (the batch live, plus the measured results) and Checks (small live checks against the running server). More in [frontend/README.md](frontend/README.md).
+
 ![The Load view after one user finished three requests](docs/images/load-view.png)
 
 *The Load view after one user ran 3 requests from the browser: each bar is one request in its slot, first reading the prompt (orange), then writing tokens (blue), ending in "N+ tok".*
 
 ![The measured results panel](docs/images/measured.png)
 
-*The "Measured on this Mac" panel. It reads the files in `bench/results/` when the UI is built, so the bars are the numbers in the table below.*
+*The "Measured on this Mac" panel. It reads the files in `bench/results/` when the UI is built, so the bars are the numbers in the first table below.*
 
 ![A recorded 8-user run played back](docs/images/recorded-run.png)
 
@@ -74,7 +76,7 @@ What these files show:
 - **Where this server is ahead of `mlx_lm.server`.** Total tokens/sec is higher at every user count in the `distinct` and `shared-system` scenarios (1.7x at 8 users in `distinct`, 1.14x in `shared-system`). Median time to first token is lower at every user count too, by only 21 and 15 ms at 1 and 2 users in `distinct`. At 8 users in `distinct` the longest pause between two streamed chunks was 1357 ms against 2857 ms.
 - **Where `mlx_lm.server` is ahead.** The longest pause between chunks at 2 and 4 users in `distinct`: 71 and 86 ms against my 237 and 793 ms. Most likely a request joining my batch pauses the running ones while its prompt is read; I did not isolate it. At 1 user in `distinct` its longest pause is 27 ms against my 31, and at 2 and 4 users in `shared-system` the pauses are about even (298 against 316, 320 against 327). At 8 users in `shared-system` I am ahead (516 ms against its 648). Total tokens/sec and median time to first token are better on my side everywhere in `distinct` and `shared-system` (not in `long-burst`, below).
 - **`mlx_lm.server` at 8 users.** It returned `ConnectError` for 1 or 2 of the 24 requests in 4 of its 6 runs at 8 users (the `shared-system` row above is 22 of 24 ok), and my server had no errors in any run. Those requests are left out of its numbers. I do not know the cause.
-- **Long prompts are slow.** The `long-burst` scenario sends 5, then 8, prompts of about 2,300 tokens at once with 64 max tokens, medians of 3 runs. Total tokens/sec: mine 7.8 and 5.4, `mlx_lm.server` 7.3 and 6.5. Median time to first token: mine 20.5 s and 44.2 s, `mlx_lm.server` 37.6 s and 54.1 s. Longest pause between two streamed chunks: mine 1480 ms and 2570 ms, `mlx_lm.server` 74 ms and 92 ms. At 5 users total tokens/sec is about even; at 8 users `mlx_lm.server` is ahead on total tokens/sec, on the longest wait and on pauses. The two files were measured about three hours apart, and `mlx_lm.server` had `ConnectError` on 3 of 24 requests at 8 users. Mine had one 8-user run with a pause of 7.1 s; I do not know why. The full comparison, with the ranges of the 3 runs, is in [docs/TESTING.md](docs/TESTING.md).
+- **Long prompts are slow.** The `long-burst` scenario sends 5, then 8, prompts of about 2,300 tokens at once with 64 max tokens, medians of 3 runs. Files: [mine](bench/results/sasta-batching-on-long-burst-20261215-053859.json), [mlx_lm.server](bench/results/mlx-lm-server-long-burst-20261215-084206.json), run with `--prompt-cache-size 0`. Longest time to first token: mine 34.6 s and 85.3 s, `mlx_lm.server` 37.6 s and 54.1 s. Total tokens/sec: mine 7.8 and 5.4, `mlx_lm.server` 7.3 and 6.5. Median time to first token: mine 20.5 s and 44.2 s, `mlx_lm.server` 37.6 s and 54.1 s. Longest pause between two streamed chunks: mine 1480 ms and 2570 ms, `mlx_lm.server` 74 ms and 92 ms. At 5 users total tokens/sec is about even; at 8 users `mlx_lm.server` is ahead on total tokens/sec, on the longest wait and on pauses. The two files were measured about three hours apart, and `mlx_lm.server` had `ConnectError` on 3 of 24 requests at 8 users (2 of 8 in the median run its 8-user numbers come from). Mine had one 8-user run with a pause of 7.1 s; I do not know why. The full comparison, with the ranges of the 3 runs, is in [docs/TESTING.md](docs/TESTING.md).
 - **Prefix cache.** With an 806-token system prompt, time to first token was 2396.6 ms cold and a median of 117.0 ms warm (4 warm requests, identical answers) ([file](bench/results/prefix-check-20261215-053950.json)).
 - **Memory.** The most active memory sampled from `/v1/stats` was, over all individual runs of my server, 1.77 to 2.33 GB in the `distinct` and `shared-system` files and 2.76 to 3.08 GB in `long-burst`. `mlx_lm.server` has no memory figure because the stats endpoint is mine.
 
@@ -85,7 +87,7 @@ What these files show:
 - First come, first served: a long answer holds its batch slot until it ends, and a long prompt pauses the running requests while it is read.
 - One model, one Mac, not hosted anywhere. There is no tunnel for a gateway outside this Mac (the idea is in the runbook).
 - `tools`, `response_format`, `logprobs`, `n > 1` and similar fields are not implemented (400).
-- The UI has unit and component tests but no automated browser test. I checked it by hand in a real browser, and the screenshots above come from that.
+- The UI has unit and component tests but no automated browser test. The screenshots above are from the UI served by the running server.
 
 ## How it works
 

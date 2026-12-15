@@ -2,7 +2,7 @@
 
 Base URL `http://127.0.0.1:8000`. The chat endpoint follows the OpenAI chat completions format, so the official `openai` client works with `base_url="http://127.0.0.1:8000/v1"` and any `api_key`. The key is only checked when `SHARED_SECRET` is set; then pass the secret as `api_key`.
 
-The same request with the official client:
+The curl request from the README, sent with the official client:
 
 ```python
 from openai import OpenAI

@@ -33,26 +33,10 @@ build/
 .vscode/
 *.swp
 
-# personal notes and tool files
+# personal notes
 READ_TO_UNDERSTAND*
 read_to_understand*
 *_to_understand*
-CLAUDE.md
-AGENTS.md
-GEMINI.md
-.claude/
-.cursor/
-.codex/
-.gemini/
-.antigravity/
-.agy/
-.aider*
-.continue/
-.windsurf/
-.github/copilot-instructions.md
-*prompt*.local.*
-prompts-for-agents/
-agent-prompts/
 *.handoff.md
 handoff*.md
 build-status.md

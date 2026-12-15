@@ -4,15 +4,15 @@ Each entry says what I picked, the alternative I did not pick, and why. Numbers 
 
 ## Tools
 
-What I used each tool for here. Where I wrote a reason, it is one I can point to in the code or the results; where there is none, I only say what the tool does.
+What I used each tool for here.
 
 - **MLX and mlx-lm** run the model on the Mac's GPU. The project is Apple Silicon only (REQUIREMENTS.md). I use mlx-lm for the Qwen2 model code and the tokenizer and write everything around it myself, because the serving loop and the batch cache were the point of the project (D1).
 - **FastAPI and uvicorn** serve the HTTP API and the built UI from one port. The request body is a Pydantic model, and the fields I refuse are listed next to it in `schemas/chat.py` (D9).
 - **Server-sent events** carry streamed tokens, because that is the format the OpenAI client expects when `stream` is true.
-- **Plain Python threads, not a process pool**: one GPU thread owns the model (D6), and tokenizing runs in a worker thread because the tokenizer check showed that is safe (D14).
-- **Prometheus text on `/metrics`** gives request, token, queue and memory counters in the format Prometheus reads (API.md). I have no recorded reason beyond that.
+- **Plain Python threads**: one GPU thread owns the model; I did not use a separate model process because every token would cross a process boundary (D6). Tokenizing runs in a worker thread (`asyncio.to_thread`) because the tokenizer check showed that is safe (D14).
+- **Prometheus text on `/metrics`** gives request, token, queue and memory figures in the format Prometheus reads (API.md).
 - **React, TypeScript and Vite** make the UI, with no libraries beyond React and the Geist fonts. A small Vite plugin reads `bench/results/*.json` at build time so the measured-results panel never holds a number I typed in (frontend/README.md).
-- **pytest with a fake model** runs the batching tests on the CPU, so CI needs no weights; the real-model tests are separate and run by hand (TESTING.md). **Vitest** does the same for the UI. **ruff** is the linter and formatter for the Python.
+- **pytest with a fake model** runs the batching tests on the CPU, so CI needs no weights; the real-model tests are separate and run by hand (TESTING.md). **Vitest** runs the UI's unit and component tests. **ruff** is the linter and formatter for the Python.
 - **`mlx_lm.server`** is what I measure against, because it runs the same model file on the same runtime (D16). I did not compare with Ollama: it is not installed here.
 
 ## D1. My own batch KV cache: left padding, a position per row
