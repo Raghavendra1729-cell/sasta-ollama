@@ -63,14 +63,16 @@ class PrefixKVCache:
             else:
                 self.misses += n
 
-    def get(self, prefix_tokens: tuple[int, ...]) -> list[Any] | None:
+    def get(self, prefix_tokens: tuple[int, ...], count: bool = True) -> list[Any] | None:
+        """A copy of the entry, or None. With count=False the caller reports the lookup
+        itself through count_lookups."""
         with self._lock:
             now = time.monotonic()
             self._evict_expired(now)
             if prefix_tokens not in self._store:
-                self.misses += 1
+                self.misses += count
                 return None
-            self.hits += 1
+            self.hits += count
             kv_cache, _, nbytes = self._store[prefix_tokens]
             self._store[prefix_tokens] = (kv_cache, now, nbytes)
             self._store.move_to_end(prefix_tokens)

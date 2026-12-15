@@ -114,18 +114,16 @@ class Engine:
         Afterwards each prefill gets its own cache holding only its real columns.
         Returns False, without running anything, if the group no longer fits one chunk because
         its cached prefix went away after it was formed."""
-        prefix = self.cached_prefix(group[0].prefix_key)
-        already_counted = 1 if prefix is not None else 0
-        cached = self.prefix_cache.get(prefix) if prefix is not None else None
-        if cached is None:
-            prefix = None
+        key = group[0].prefix_key
+        cached = self.prefix_cache.get(key, count=False) if key is not None else None
+        prefix = key if cached is not None else None
         start = len(prefix or ())
         ends = [len(p.prompt_ids) - 1 for p in group]
         width = max(end - start for end in ends)
         if len(group) * width > self.prefill_chunk_size:
             return False
         looked_up = sum(p.prefix_key is not None for p in group)
-        self.prefix_cache.count_lookups(cached is not None, looked_up - already_counted)
+        self.prefix_cache.count_lookups(cached is not None, looked_up)
         for p, end in zip(group, ends, strict=True):
             p.cached_tokens = start
             p.prefix_hit = prefix is not None

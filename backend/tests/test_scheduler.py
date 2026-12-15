@@ -1160,7 +1160,7 @@ def test_group_prefills_from_scratch_when_the_cached_prefix_expires_meanwhile(
     seed, seed_sink = request(ids=[*prefix, 11, 12], max_tokens=2, prefix_len=len(prefix))
     scheduler.submit(seed)
     seed_sink.wait()
-    monkeypatch.setattr(engine.prefix_cache, "get", lambda key: None)
+    monkeypatch.setattr(engine.prefix_cache, "get", lambda key, count=True: None)
     model.prefill_shapes.clear()
     suffixes = [[1, 2], [4, 5, 6]]
     pairs = [request(ids=[*prefix, *s], max_tokens=6, prefix_len=len(prefix)) for s in suffixes]
@@ -1410,3 +1410,52 @@ def test_group_formed_on_a_cached_prefix_that_is_cleared_keeps_the_prefill_budge
     assert all(b * n <= 16 for b, n in model.prefill_shapes), model.prefill_shapes
     for suffix, (_, sink) in zip(suffixes, pairs, strict=True):
         assert sink.tokens == reference_ids([*prefix, *suffix], 6)
+
+
+def expire_prefixes(cache):
+    ttl = cache.ttl_seconds
+    cache.ttl_seconds = -1
+    cache.stats()
+    cache.ttl_seconds = ttl
+
+
+def test_prefix_expiring_during_the_group_lookup_counts_each_request_once(monkeypatch):
+    model = FakeModel()
+    engine = make_engine(model, chunk=16)
+    cache = engine.prefix_cache
+    scheduler = manual_scheduler(engine=engine, max_batch=8)
+    prefix = list(range(1, 11))
+    seed, seed_sink = request("seed", 2, ids=[*prefix, 30, 31], prefix_len=len(prefix))
+    scheduler.submit(seed)
+    run_turns(scheduler, [seed_sink])
+    model.prefill_shapes.clear()
+    armed = []
+    has, take_group = cache.has, scheduler._take_group
+
+    def has_then_expire(key):
+        found = has(key)
+        if armed:
+            armed.clear()
+            expire_prefixes(cache)
+        return found
+
+    def take_then_arm():
+        group = take_group()
+        if len(group) == 3:
+            armed.append(True)
+        return group
+
+    monkeypatch.setattr(cache, "has", has_then_expire)
+    monkeypatch.setattr(scheduler, "_take_group", take_then_arm)
+    pairs = [
+        request(name, 4, ids=[*prefix, 40 + i, 50 + i], prefix_len=len(prefix))
+        for i, name in enumerate("abc")
+    ]
+    for req, _ in pairs:
+        scheduler.submit(req)
+    run_turns(scheduler, [sink for _, sink in pairs])
+    stats = cache.stats()
+    assert (stats["hits"], stats["misses"]) == (3, 1)
+    assert model.prefill_shapes == [(3, 1)]
+    for req, sink in pairs:
+        assert sink.tokens == reference_ids(req.prompt_ids, 4)
