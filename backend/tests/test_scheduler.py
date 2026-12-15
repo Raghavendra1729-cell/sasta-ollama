@@ -513,10 +513,26 @@ def test_shutdown_fails_in_flight_requests_and_stops_the_thread():
     scheduler.shutdown()
     assert not scheduler._thread.is_alive()
     for sink in (active_sink, waiting_sink):
-        done = sink.done
-        assert (isinstance(done, ErrorEvent) and done.message == "server shutting down") or (
-            isinstance(done, DoneEvent) and done.finish_reason == "cancelled"
-        )
+        assert [type(e) for e in sink.events].count(ErrorEvent) == 1
+        assert not any(isinstance(e, DoneEvent) for e in sink.events)
+        assert (sink.done.message, sink.done.code) == ("server shutting down", "shutting_down")
+
+
+def test_shutdown_during_a_decode_step_is_not_reported_as_cancelled():
+    model = FakeModel()
+    scheduler = make_scheduler(engine=make_engine(model), max_batch=2)
+    active, active_sink = request("hello world", 5000)
+    scheduler.submit(active)
+    wait_until(lambda: len(active_sink.tokens) >= 3, "request to decode")
+    model.gate = threading.Event()
+    time.sleep(0.05)
+    stopper = threading.Thread(target=scheduler.shutdown)
+    stopper.start()
+    wait_until(lambda: scheduler._stopping, "shutdown to start")
+    model.gate.set()
+    stopper.join(timeout=WAIT_S)
+    assert isinstance(active_sink.done, ErrorEvent)
+    assert active_sink.done.code == "shutting_down"
 
 
 def test_done_stats_and_scheduler_stats(scheduler_factory):

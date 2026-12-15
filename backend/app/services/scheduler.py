@@ -137,8 +137,6 @@ class BatchScheduler:
     def shutdown(self) -> None:
         with self._cond:
             self._stopping = True
-            for request in [*self._waiting, *self._prefilling, *self._active]:
-                request.cancel.set()
             self._cond.notify_all()
         self._thread.join(timeout=SHUTDOWN_JOIN_S)
 
