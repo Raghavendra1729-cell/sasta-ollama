@@ -1,12 +1,12 @@
 # Deploy and monitor
 
-This is how Sasta Ollama is "deployed" and watched. There is no cloud deployment. It runs on my Mac. Anything below marked "not in the repo yet" is something I have not built; the steps or snippet are there so it can be added.
+Sasta Ollama is local only. It runs on my Mac and is not deployed anywhere: there is no VM, no container image, no registry and no deploy workflow. My gateway and Diablo run on an Oracle Cloud VM, and neither of them has Sasta as a provider there. This page says how I run and watch it on the Mac. Where a section holds a snippet that is not a file in this repo (the launchd plist, a tunnel, a Trivy job), it says so; I have not run those snippets.
 
 ## 1. Where this runs and why
 
 It runs on an Apple Silicon Mac only. The model runs on MLX, which needs the Apple GPU. That rules out Docker (a Linux container on a Mac cannot reach the Apple GPU) and a cloud VM (no Apple GPU there). So there is no Dockerfile and no container image in this repo.
 
-For a demo this means the server is on my laptop. If the Mac is asleep, off or busy, the demo is down or slow. A hosted gateway cannot reach it unless I open a tunnel (section 3). The Mac sleeping during a request fails that request; the server keeps running (RUNBOOK.md).
+For a demo this means the server is on my laptop. If the Mac is asleep, off or busy, the demo is down or slow. A hosted gateway cannot reach it unless I open a tunnel (section 3), and I have not opened one. The Mac sleeping during a request fails that request; the server keeps running (RUNBOOK.md).
 
 Binding comes from `.env`: `HOST` (default `127.0.0.1`) and `PORT` (default `8000`). On loopback `SHARED_SECRET` can stay empty. If `HOST` is anything other than loopback, or if the server is reached through a tunnel, `SHARED_SECRET` must be set. When it is set, every `/v1/*` call and `/metrics` need `X-Shared-Secret` or `Authorization: Bearer`. `/health` does not need it. If the bind is not loopback and the secret is empty, the server logs this warning at start: `HOST=<host> is not loopback and SHARED_SECRET is empty`.
 
@@ -30,6 +30,14 @@ I checked on this Mac that a Docker container reaches a server bound to `127.0.0
 
 When Sasta is busy it answers 429 with `Retry-After: 2`; the gateway should treat that as "try the next provider". When it is stopped, the health check fails and the gateway skips it.
 
+### What CI does
+
+CI is `.github/workflows/ci.yml`, on every push and pull request. It checks the code; it does not build an image or deploy anything.
+
+- `check`, on `macos-latest` (MLX needs Apple silicon): Python 3.13, `ruff check backend scripts`, `ruff format --check backend scripts`, `pytest`, `pip-audit`.
+- `frontend`, on `ubuntu-latest`: Node 24, `npm ci && npm run build`, `npm test`, `npm audit --audit-level=high`, all in `frontend/`.
+- The actions are pinned by commit sha, and `.github/dependabot.yml` asks for weekly update pull requests for the actions, the Python dependencies in `backend/` and the npm dependencies in `frontend/`.
+
 ## 2. Keeping it running on the Mac
 
 Start it by hand:
@@ -45,7 +53,7 @@ On shutdown (Ctrl+C or SIGTERM) the GPU loop stops at once and does not wait for
 
 Memory: I have no measured figure for the process. DECISIONS.md D7 gives a worst case computed from the settings, not measured: about 2.4 GB of KV cache at the default `MAX_BATCH` and `MAX_CONTEXT_TOKENS`, on top of the 1.75 GB model. `sasta_memory_bytes` and `memory_gb` in `/v1/stats` show the real value.
 
-### Start at login with launchd (not in the repo yet)
+### Start at login with launchd (a snippet, not a file in the repo)
 
 Save as `~/Library/LaunchAgents/local.sasta-ollama.plist`. Replace `/Users/me/Sasta Ollama` with the real path. The server reads `.env` from the project root, so settings stay there.
 
@@ -74,7 +82,7 @@ Load it with `launchctl load ~/Library/LaunchAgents/local.sasta-ollama.plist` an
 
 ## 3. Reaching it from a hosted gateway
 
-Not built: a tunnel. To let a gateway outside this Mac use Sasta, start a tunnel (Tailscale Funnel or Cloudflare Tunnel) to port 8000, set `SHARED_SECRET`, and give the gateway the tunnel URL and the secret. Never open a tunnel without the secret.
+There is no tunnel set up. To let a gateway outside this Mac use Sasta, start a tunnel (Tailscale Funnel or Cloudflare Tunnel) to port 8000, set `SHARED_SECRET`, and give the gateway the tunnel URL and the secret. Never open a tunnel without the secret.
 
 Settings on both sides:
 
@@ -90,7 +98,7 @@ The UI at `/` and `/health` are then also public. The secret protects `/v1/*` an
 
 ## 4. Dependency scan with Trivy
 
-CI (`.github/workflows/ci.yml`) has no Trivy step. It already runs `pip-audit` on the Python dependencies and `npm audit --audit-level=high` in `frontend/`. Trivy is not in the repo yet. To add it, put this job under `jobs:` in the workflow:
+CI (`.github/workflows/ci.yml`) has no Trivy step. It runs `pip-audit` on the Python dependencies and `npm audit --audit-level=high` in `frontend/`. Trivy is not part of this repo. If I add it, this job goes under `jobs:` in the workflow:
 
     trivy:
       runs-on: ubuntu-latest
@@ -111,7 +119,7 @@ There is no container image, so there is nothing for `trivy image` to scan. Loca
     trivy fs .          Python and npm dependencies (requirements files, package-lock.json)
     trivy config .      the workflow files
 
-For a finding, I bump the dependency first. If I cannot, I add the ID to `.trivyignore` (not in the repo yet; create it at the repo root) with a reason and a date, one ID per line:
+For a finding, I bump the dependency first. If I cannot, I would add the ID to a `.trivyignore` at the repo root (the file does not exist) with a reason and a date, one ID per line:
 
     # 2026-12-15: used only in tests, no fix released yet. Look again by 2027-01-15.
     CVE-0000-00000
@@ -181,7 +189,7 @@ With plain Docker instead, mount the folder (`-v "$PWD/monitoring:/etc/prometheu
 
 `monitoring/grafana/dashboards/sasta.json` is the dashboard "Sasta Ollama", refreshing every 10 s over the last 30 minutes. Panels: model loaded, active, waiting and memory at the top; tokens/sec; requests/sec by status; active vs waiting vs max batch and queue limit; time to first token p50 and p95; time between tokens p50 and p95; prefix-cache hit ratio; prefix-cache size (bytes and entries); prompt tokens prefilled vs skipped; rejections per minute; memory. The time-to-first-token histogram stops at 10 s, so a quantile near 10 s means "at least that". The built-in Load page in the UI shows the live batch without Grafana and is unchanged.
 
-## 8. What is not built yet
+## 8. What is not in the repo
 
 - No tunnel (section 3).
 - No `launchd` plist in the repo (section 2).
