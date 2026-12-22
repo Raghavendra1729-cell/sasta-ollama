@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { summariseBench } from './src/lib/benchSummary';
-import { readBenchFiles } from './benchFiles';
+import { readBenchFiles } from './scripts/benchFiles';
 
 const backend = 'http://127.0.0.1:8000';
 const VIRTUAL_ID = 'virtual:bench-summary';

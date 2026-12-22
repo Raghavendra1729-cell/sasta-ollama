@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import virtualSummary from 'virtual:bench-summary';
 import { fileURLToPath } from 'node:url';
-import { readBenchFiles } from '../../benchFiles';
+import { readBenchFiles } from '../../scripts/benchFiles';
 import { summariseBench } from './benchSummary';
 
 function file(name: string, label: string, date: string, tokS: number, extra: object = {}) {
