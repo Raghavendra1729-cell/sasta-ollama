@@ -26,7 +26,7 @@ flowchart LR
     H[GET /health, /v1/stats, /metrics] -. short lock .-> L
 ```
 
-Layers:
+Layers (paths are under `backend/app/`):
 
 - `api/` holds everything HTTP: routes, checks that answer with a status code (`validation.py`), SSE framing, client disconnect, the body size limit and the shared-secret dependency.
 - `services/` holds the logic and never sees HTTP: `completions.py` (building a `GenRequest`, OpenAI response shapes as plain dicts), `scheduler.py` (the loop), `engine.py` (model calls and prefill state), `batch.py` (batch KV cache), `sampler.py`, `stops.py` (detokenizing and stop strings), `metrics.py` (counters and per-request timing), `prefix_cache.py`, `model_host.py` (background model load), `prometheus.py`.

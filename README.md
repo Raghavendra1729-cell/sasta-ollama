@@ -89,6 +89,19 @@ What these files show:
 - `tools`, `response_format`, `logprobs`, `n > 1` and similar fields are not implemented (400).
 - The UI has unit and component tests but no automated browser test. The screenshots above are from the UI served by the running server.
 
+## Where things are
+
+    backend/app/api/        HTTP only: routes, request checks, SSE, body-size and request-id middleware, shared secret
+    backend/app/services/   the engine: scheduler loop, batch KV cache, prefill, sampler, stop strings, prefix cache, metrics
+    backend/app/schemas/    the request model and the OpenAI fields I refuse
+    backend/app/            main.py (app and server), config.py (settings), errors.py (OpenAI error shape)
+    backend/tests/          CPU tests on a fake model; tests/gpu/ needs the real model
+    frontend/               React + TypeScript UI (Playground, Load, Checks)
+    scripts/                load test, prefix-cache check, tokenizer thread check
+    bench/                  the questions and the result files behind every number here
+    monitoring/             Prometheus scrape config, alert rules, Grafana dashboard
+    docs/                   design, decisions, requirements, testing, API, runbook, operations, incidents
+
 ## How it works
 
 A request goes through the route (`backend/app/api/chat.py`), which answers 400, 404, 413 or 429 before any GPU work. The prompt is tokenized in a worker thread. One GPU thread then runs a single loop: admit waiting requests, prefill them, and take one decode step for every row of the batch. Tokens go back to the client as JSON or SSE.
