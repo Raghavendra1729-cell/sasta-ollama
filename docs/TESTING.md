@@ -19,7 +19,7 @@ These run the real `Batch`, `Engine`, `BatchScheduler` and API on top of a fake 
 
 The tests set their own environment and never read `.env`, so a developer's settings (for example a `SHARED_SECRET`) do not change the result.
 
-Result on this machine (22 December 2026): 236 passed, 11 deselected (the real-model tests) in about 11 s.
+Result on this machine (22 December 2026): 237 passed, 11 deselected (the real-model tests) in about 11 s.
 
 ## 2. Real-model tests (run locally)
 

@@ -232,6 +232,7 @@ class BatchScheduler:
     def _admit(self) -> None:
         if self._prefilling or len(self._active) >= self.max_batch:
             return
+        broken: GenRequest | None = None
         with self._cond:
             if not self._waiting:
                 return
@@ -240,10 +241,13 @@ class BatchScheduler:
             try:
                 group = self._take_group()
             except Exception as exc:
-                broken = self._waiting.popleft()
-                self._fail_prefill(broken, exc)
-                return
-            self._prefilling = group
+                broken, failure = self._waiting.popleft(), exc
+            else:
+                self._prefilling = group
+        if broken is not None:
+            # outside the lock: failing a request calls its emit callback
+            self._fail_prefill(broken, failure)
+            return
         for request in group:
             request.timing.on_admitted()
             request.prefill = Prefill(request.prompt_ids, request.prefix_key)
@@ -258,8 +262,8 @@ class BatchScheduler:
         """Takes waiting requests in FIFO order while they fit the free batch slots and one
         forward pass of at most PREFILL_CHUNK_SIZE positions (rows x longest row), and all hit
         the same cached prefix or all miss. Always takes at least one, so a prompt over the
-        budget is prefilled alone in chunks. Looks first and pops last, so nothing is lost
-        if a lookup raises."""
+        budget is prefilled alone in chunks. Stops the group before a later request whose
+        lookup raises, so only a failing head raises and nothing is lost."""
         engine = self.engine
         first = self._waiting[0]
         prefix = engine.cached_prefix(first.prefix_key)
@@ -268,10 +272,13 @@ class BatchScheduler:
         count = 1
         while count < min(free, len(self._waiting)):
             nxt = self._waiting[count]
-            new_width = max(width, engine.tokens_to_prefill(nxt.prompt_ids, nxt.prefix_key))
-            if (count + 1) * new_width > engine.prefill_chunk_size:
-                break
-            if engine.cached_prefix(nxt.prefix_key) != prefix:
+            try:
+                new_width = max(width, engine.tokens_to_prefill(nxt.prompt_ids, nxt.prefix_key))
+                if (count + 1) * new_width > engine.prefill_chunk_size:
+                    break
+                if engine.cached_prefix(nxt.prefix_key) != prefix:
+                    break
+            except Exception:
                 break
             width = new_width
             count += 1
@@ -527,7 +534,7 @@ class BatchScheduler:
         self._emit(request, ErrorEvent(message, code))
 
     def _fail_prefill(self, request: GenRequest, exc: Exception) -> None:
-        logger.exception("prefill failed", extra={"fields": {"request_id": request.id}})
+        logger.error("prefill failed", exc_info=exc, extra={"fields": {"request_id": request.id}})
         self._drop_cache(request)
         self._error(request, INFERENCE_FAILED)
 

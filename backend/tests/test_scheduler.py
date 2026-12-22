@@ -1381,6 +1381,26 @@ def test_a_failing_group_lookup_fails_that_request_and_loses_nothing(
     assert isinstance(second_sink.done, DoneEvent)
 
 
+def test_a_failing_lookup_on_a_later_request_does_not_fail_the_head(scheduler_factory, monkeypatch):
+    engine = make_engine()
+    real = engine.tokens_to_prefill
+    first, first_sink = request("hello world", 3)
+    second, second_sink = request("abcde", 3)
+
+    def broken_for_second(prompt_ids, key):
+        if prompt_ids == second.prompt_ids:
+            raise RuntimeError("lookup broke")
+        return real(prompt_ids, key)
+
+    monkeypatch.setattr(engine, "tokens_to_prefill", broken_for_second)
+    scheduler = scheduler_factory(engine=engine)
+    submit_together(scheduler, [(first, first_sink), (second, second_sink)])
+    first_sink.wait()
+    second_sink.wait()
+    assert sink_ok(first_sink, "hello world", 3)
+    assert isinstance(second_sink.done, ErrorEvent)
+
+
 def test_group_formed_on_a_cached_prefix_that_is_cleared_keeps_the_prefill_budget(
     scheduler_factory, monkeypatch
 ):
