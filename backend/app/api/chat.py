@@ -144,7 +144,8 @@ async def chat_completions(req: ChatRequest, request: Request, scheduler: Schedu
                         if isinstance(event, ErrorEvent | DoneEvent):
                             yield "".join(out)
                             return
-                    yield "".join(out)
+                    if out:
+                        yield "".join(out)
             finally:
                 # harmless after a normal finish; stops the GPU work if the client went away
                 cancel_event.set()
