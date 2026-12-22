@@ -42,10 +42,12 @@ class ModelHost:
             self.error = MODEL_LOAD_FAILED
             return
         with self._lock:
-            if self._stopping:
-                scheduler.shutdown()
-                return
-            self.scheduler = scheduler
+            stopping = self._stopping
+            if not stopping:
+                self.scheduler = scheduler
+        if stopping:
+            scheduler.shutdown()
+            return
         logger.info("Model ready in %.2fs", engine.load_time_s)
 
     def shutdown(self) -> None:
