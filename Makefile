@@ -5,7 +5,7 @@ PYTHON_BIN ?= python3.13
 .PHONY: help setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check demo-load record-stats
 
 help: ## Show available commands
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
 
 setup: ## Create .env, install backend + frontend deps, and build the UI
 	@test -f .env || cp .env.example .env
