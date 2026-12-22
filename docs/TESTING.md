@@ -19,7 +19,7 @@ These run the real `Batch`, `Engine`, `BatchScheduler` and API on top of a fake 
 
 The tests set their own environment and never read `.env`, so a developer's settings (for example a `SHARED_SECRET`) do not change the result.
 
-Result on this machine (15 December 2026): 222 passed, 11 deselected (the real-model tests) in about 8 s.
+Result on this machine (22 December 2026): 236 passed, 11 deselected (the real-model tests) in about 11 s.
 
 ## 2. Real-model tests (run locally)
 
@@ -115,7 +115,7 @@ Result (`bench/results/prefix-check-20261215-053950.json`, AC power): 806 prompt
 
     cd frontend && npm test
 
-29 test files, 155 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, and component tests for the token timeline, the recorded-run player, the "Measured on this Mac" panel and the error states. CI runs them after the build.
+29 test files, 157 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, and component tests for the token timeline, the recorded-run player, the "Measured on this Mac" panel and the error states. CI runs them after the build.
 
 The Checks page holds live checks that call the real server; they are not unit tests.
 

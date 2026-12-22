@@ -73,7 +73,7 @@ def render_metrics(
         lines,
         "sasta_active_requests",
         "gauge",
-        "Requests in the batch now (decoding or prefilling).",
+        "Requests decoding in the batch now.",
         stats["active"],
     )
     _metric(

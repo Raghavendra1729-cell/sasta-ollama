@@ -1,4 +1,4 @@
-# Deploy and monitor
+# Running and monitoring
 
 Sasta Ollama is local only. It runs on my Mac and is not deployed anywhere: there is no VM, no container image, no registry and no deploy workflow. My gateway and Diablo run on an Oracle Cloud VM, and neither of them has Sasta as a provider there. This page says how I run and watch it on the Mac. Where a section holds a snippet that is not a file in this repo (the launchd plist, a tunnel, a Trivy job), it says so; I have not run those snippets.
 
@@ -34,7 +34,7 @@ When Sasta is busy it answers 429 with `Retry-After: 2`; the gateway should trea
 
 CI is `.github/workflows/ci.yml`, on every push and pull request. It checks the code; it does not build an image or deploy anything.
 
-- `check`, on `macos-latest` (MLX needs Apple silicon): Python 3.13, `ruff check backend scripts`, `ruff format --check backend scripts`, `pytest`, `pip-audit`.
+- `check`, on `macos-15` with a 30 minute timeout (MLX needs Apple silicon): Python 3.13, `ruff check backend scripts`, `ruff format --check backend scripts`, `pytest`, `pip-audit`.
 - `frontend`, on `ubuntu-latest`: Node 24, `npm ci && npm run build`, `npm test`, `npm audit --audit-level=high`, all in `frontend/`.
 - The actions are pinned by commit sha, and `.github/dependabot.yml` asks for weekly update pull requests for the actions, the Python dependencies in `backend/` and the npm dependencies in `frontend/`.
 
@@ -51,7 +51,7 @@ Logs are JSON lines on stdout, one `request_id` per line, level from `LOG_LEVEL`
 
 On shutdown (Ctrl+C or SIGTERM) the GPU loop stops at once and does not wait for open requests. Requests that are waiting or running get an error event with code `shutting_down`; a non-stream request gets 503; new requests are refused with 503 (DESIGN.md).
 
-Memory: I have no measured figure for the process. DECISIONS.md D7 gives a worst case computed from the settings, not measured: about 2.4 GB of KV cache at the default `MAX_BATCH` and `MAX_CONTEXT_TOKENS`, on top of the 1.75 GB model. `sasta_memory_bytes` and `memory_gb` in `/v1/stats` show the real value.
+Memory: I have not measured the whole process (RSS). The load test files record MLX active memory sampled from `/v1/stats`; the README gives those ranges. DECISIONS.md D7 gives a worst case computed from the settings, not measured: about 2.4 GB of KV cache at the default `MAX_BATCH` and `MAX_CONTEXT_TOKENS`, on top of the 1.75 GB model. `sasta_memory_bytes` and `memory_gb` in `/v1/stats` show the real value.
 
 ### Start at login with launchd (a snippet, not a file in the repo)
 
@@ -135,7 +135,7 @@ For a finding, I bump the dependency first. If I cannot, I would add the ID to a
 | `sasta_requests_total` | counter | `status` = `ok`, `error`, `cancelled`, `rejected` | requests by outcome; `rejected` is the 429s |
 | `sasta_rejected_requests_total` | counter | `reason` = `queue_full` | 429s by reason; `queue_full` is the only reason the code has |
 | `sasta_tokens_generated_total` | counter | none | tokens produced; its rate is tokens/sec |
-| `sasta_active_requests` | gauge | none | requests in the batch (decoding or prefilling) |
+| `sasta_active_requests` | gauge | none | requests decoding in the batch (requests being prefilled are not counted) |
 | `sasta_waiting_requests` | gauge | none | requests in the queue |
 | `sasta_max_batch` | gauge | none | batch slots (`MAX_BATCH`) |
 | `sasta_queue_limit` | gauge | none | queue length at which 429 starts (`MAX_QUEUE`) |
@@ -165,7 +165,7 @@ Alerts: `SastaDown` (scrape fails), `SastaModelNotLoaded` (`sasta_model_loaded =
 
 ### Option A: the gateway's monitoring stack
 
-The gateway project (`~/Desktop/gateway`) has `docker-compose.monitoring.yml` with Prometheus on `127.0.0.1:9090` and Grafana on `127.0.0.1:3001`. Its `monitoring/prometheus.yml` already has an optional `sasta` job for `host.docker.internal:8000`. To use my files there:
+My gateway project (the `llm-gateway` repo) has `docker-compose.monitoring.yml` with Prometheus on `127.0.0.1:9090` and Grafana on `127.0.0.1:3001`. Its `monitoring/prometheus.yml` already has an optional `sasta` job for `host.docker.internal:8000`. To use my files there:
 
 | File from this repo | Where it goes in the gateway repo |
 |---|---|

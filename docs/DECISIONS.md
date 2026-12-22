@@ -117,7 +117,7 @@ What I used each tool for here.
 
 **Picked.** My server with batching on and off, and `mlx_lm.server` on the same model file. Every request in a run uses a different question from `bench/questions.txt`, so no server can answer from a cache of a repeated prompt; `mlx_lm.server` runs with `--prompt-cache-size 0` in the `distinct` scenario and with its default cache in `shared-system`, where reusing a shared prefix is fair. Tokens are counted for both servers by encoding the returned text with the model's tokenizer, because `mlx_lm.server`'s usage counts the final stop token and mine does not. Percentiles are only reported where the sample supports them.
 
-**Alternative.** Every user sending the same few prompts, which is what the first version of my load test did. It let `mlx_lm.server` answer repeats from its whole-conversation cache while mine read them again, so those results are deleted (incidents.md). I also did not compare with Ollama: it is not installed here, and it would be a different model file and runtime.
+**Alternative.** Every user sending the same few prompts, which is what the first version of my load test did. It let `mlx_lm.server` answer repeats from its whole-conversation cache while mine read them again, so those results are deleted (INCIDENTS.md). I also did not compare with Ollama: it is not installed here, and it would be a different model file and runtime.
 
 ## Limits I accept
 

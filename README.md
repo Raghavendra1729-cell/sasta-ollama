@@ -22,7 +22,7 @@ The server answers right away and loads the model in the background. Then open h
       -H "Content-Type: application/json" \
       -d '{"messages":[{"role":"user","content":"In one sentence, what is a KV cache?"}],"max_tokens":60,"temperature":0}'
 
-The answer is the 3B model's and not a good one; the point is the shape. Settings are in `.env`; [docs/RUNBOOK.md](docs/RUNBOOK.md) lists them. Every field and error, and the same request with the `openai` Python client, is in [docs/API.md](docs/API.md). A request with a field I do not implement, like `tools`, gets a 400 that names the field instead of being ignored.
+The answer is the 3B model's and not a good one; the point is the shape. Settings are in `.env`; `.env.example` has every one, and [docs/RUNBOOK.md](docs/RUNBOOK.md) explains the ones that matter. Every field and error, and the same request with the `openai` Python client, is in [docs/API.md](docs/API.md). A request with a field I do not implement, like `tools`, gets a 400 that names the field instead of being ignored.
 
 ## What the UI shows
 
@@ -77,7 +77,7 @@ What these files show:
 - **Where `mlx_lm.server` is ahead.** The longest pause between chunks at 2 and 4 users in `distinct`: 71 and 86 ms against my 237 and 793 ms. Most likely a request joining my batch pauses the running ones while its prompt is read; I did not isolate it. At 1 user in `distinct` its longest pause is 27 ms against my 31, and at 2 and 4 users in `shared-system` the pauses are about even (298 against 316, 320 against 327). At 8 users in `shared-system` I am ahead (516 ms against its 648). Total tokens/sec and median time to first token are better on my side everywhere in `distinct` and `shared-system` (not in `long-burst`, below).
 - **`mlx_lm.server` at 8 users.** It returned `ConnectError` for 1 or 2 of the 24 requests in 4 of its 6 runs at 8 users (the `shared-system` row above is 22 of 24 ok), and my server had no errors in any run. Those requests are left out of its numbers. I do not know the cause.
 - **Long prompts are slow.** The `long-burst` scenario sends 5, then 8, prompts of about 2,300 tokens at once with 64 max tokens, medians of 3 runs. Files: [mine](bench/results/sasta-batching-on-long-burst-20261215-053859.json), [mlx_lm.server](bench/results/mlx-lm-server-long-burst-20261215-084206.json), run with `--prompt-cache-size 0`. I measured these numbers before I fixed the script, and the comparison was not fair to `mlx_lm.server`. The old `scripts/loadtest.py` put the system prompt (204 tokens with its chat template markers) in front of every `long-burst` prompt and its warm-up request left that prefix in my server's cache, while `mlx_lm.server` ran with `--prompt-cache-size 0`, so my server got a cached system prompt the other server did not get. Computed from token counts, not measured: with the chat template the prompts were 2,599 to 2,682 tokens, so my server could skip at most 204 of them per request, 7.6% to 7.8% of the prompt; the files do not record cache hits and I did not measure what that is worth in time. The script now sends the system prompt only in `shared-system`, so these two files cannot be reproduced with it, and I have not rerun the comparison with the fixed script. Longest time to first token: mine 34.6 s and 85.3 s, `mlx_lm.server` 37.6 s and 54.1 s. Total tokens/sec: mine 7.8 and 5.4, `mlx_lm.server` 7.3 and 6.5. Median time to first token: mine 20.5 s and 44.2 s, `mlx_lm.server` 37.6 s and 54.1 s. Longest pause between two streamed chunks: mine 1480 ms and 2570 ms, `mlx_lm.server` 74 ms and 92 ms. At 5 users total tokens/sec is about even; at 8 users `mlx_lm.server` is ahead on total tokens/sec, on the longest wait and on pauses. My medians for time to first token are lower, but that is where a skipped prefix helps me, so with the caveat above the long-prompt result is not a clear win either way. The two files were measured about three hours apart, and `mlx_lm.server` had `ConnectError` on 3 of 24 requests at 8 users (2 of 8 in the median run its 8-user numbers come from). Mine had one 8-user run with a pause of 7.1 s; I do not know why. The full comparison, with the ranges of the 3 runs, is in [docs/TESTING.md](docs/TESTING.md).
-- **Prefix cache.** With an 806-token system prompt, time to first token was 2396.6 ms cold and a median of 117.0 ms warm (4 warm requests, identical answers) ([file](bench/results/prefix-check-20261215-053950.json)).
+- **Prefix cache.** With a long shared system prompt (806 prompt tokens in total), time to first token was 2396.6 ms cold and a median of 117.0 ms warm (4 warm requests, identical answers) ([file](bench/results/prefix-check-20261215-053950.json)).
 - **Memory.** The most active memory sampled from `/v1/stats` was, over all individual runs of my server, 1.77 to 2.33 GB in the `distinct` and `shared-system` files and 2.76 to 3.08 GB in `long-burst`. `mlx_lm.server` has no memory figure because the stats endpoint is mine.
 
 ## What is not done
@@ -85,21 +85,21 @@ What these files show:
 - No soak run with the current method, so I have not checked a long run for errors or memory growth.
 - The `long-burst` comparison was measured with the old script, which gave my server a cached system prompt, and I have not rerun it with the fixed one. It is also one session per server, 3 runs each, about three hours apart, and I do not know why `mlx_lm.server` refused connections at 8 users there.
 - First come, first served: a long answer holds its batch slot until it ends, and a long prompt pauses the running requests while it is read.
-- One model, one Mac, not hosted anywhere. There is no tunnel for a gateway outside this Mac (the idea is in [docs/DEPLOY.md](docs/DEPLOY.md)).
+- One model, one Mac, not hosted anywhere. There is no tunnel for a gateway outside this Mac (the idea is in [docs/OPERATIONS.md](docs/OPERATIONS.md)).
 - `tools`, `response_format`, `logprobs`, `n > 1` and similar fields are not implemented (400).
 - The UI has unit and component tests but no automated browser test. The screenshots above are from the UI served by the running server.
 
 ## How it works
 
-A request goes through the route (`api/chat.py`), which answers 400, 404, 413 or 429 before any GPU work. The prompt is tokenized in a worker thread. One GPU thread then runs a single loop: admit waiting requests, prefill them, and take one decode step for every row of the batch. Tokens go back to the client as JSON or SSE.
+A request goes through the route (`backend/app/api/chat.py`), which answers 400, 404, 413 or 429 before any GPU work. The prompt is tokenized in a worker thread. One GPU thread then runs a single loop: admit waiting requests, prefill them, and take one decode step for every row of the batch. Tokens go back to the client as JSON or SSE.
 
 - [Design](docs/DESIGN.md): the loop, the batch cache layout, the prefix cache, failure handling.
 - [Decisions](docs/DECISIONS.md): each choice, what I did not pick, and why.
 - [Requirements](docs/REQUIREMENTS.md): what I set out to build and how each point is checked.
 - [Testing](docs/TESTING.md): the tests and the load test method.
 - [API](docs/API.md) and [Runbook](docs/RUNBOOK.md): fields, settings, and what to do when something breaks.
-- [Deploy and monitor](docs/DEPLOY.md): how it runs on this Mac, behind my gateway, the tunnel idea, Trivy, and the Prometheus and Grafana files in `monitoring/`.
-- [Incidents](docs/incidents.md): what went wrong and what I changed.
+- [Running and monitoring](docs/OPERATIONS.md): how it runs on this Mac, behind my gateway, the tunnel idea, Trivy, and the Prometheus and Grafana files in `monitoring/`.
+- [Incidents](docs/INCIDENTS.md): what went wrong and what I changed.
 
 ## Tests
 

@@ -15,7 +15,7 @@ React + TypeScript + Vite, no libraries beyond React and the Geist fonts. `make 
 
 ## Where the numbers come from
 
-The live numbers come from `/v1/stats`. The measured numbers are read from every `bench/results/*.json` file that has load test levels, at build time, by a small Vite plugin (`vite.config.ts`, `src/lib/benchSummary.ts`). Nothing is typed in by hand, so after a new load test I rebuild the UI and the panel follows. It pairs batching on and off from the newest scenario that has both (today `distinct`), puts `mlx_lm.server` from the same scenario next to them, and lists the other files under "Also measured".
+The live numbers come from `/v1/stats`. The measured numbers are read from every `bench/results/*.json` file that has load test levels, at build time, by a small Vite plugin (`vite.config.ts`, `src/lib/benchSummary.ts`). Nothing is typed in by hand, so after a new load test I rebuild the UI and the panel follows. It pairs batching on and off from the newest scenario that has both (today `distinct`), puts `mlx_lm.server` from the same scenario next to them, and lists the other files under "Other runs".
 
 ## Recorded runs
 

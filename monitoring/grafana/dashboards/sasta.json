@@ -265,7 +265,7 @@
       "id": 3,
       "title": "Active, waiting and max batch",
       "type": "timeseries",
-      "description": "Active is requests in the batch (decoding or prefilling).",
+      "description": "Active is requests decoding in the batch; requests still being prefilled are not counted.",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"

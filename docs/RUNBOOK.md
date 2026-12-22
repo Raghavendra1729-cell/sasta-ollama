@@ -38,7 +38,7 @@ All settings come from `.env` (see `.env.example`).
 
 ## Gateway, tunnel, monitoring
 
-See [DEPLOY.md](DEPLOY.md).
+See [OPERATIONS.md](OPERATIONS.md).
 
 ## When something breaks
 
