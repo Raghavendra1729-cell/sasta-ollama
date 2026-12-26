@@ -49,7 +49,7 @@ MacBook Air M2, 16 GB, on AC power, 15 December 2026. Speed changes with what el
 
 How I measured, the shared-system and long-prompt runs, the spread between runs and what I could not explain are in [docs/TESTING.md](docs/TESTING.md).
 
-![The Load page after one user finished three requests](docs/images/load-view.png)
+![The Load page after four users finished twelve requests](docs/images/load-view.png)
 
 *The Load page after one user ran 3 requests: orange is reading the prompt, blue is writing tokens.*
 
