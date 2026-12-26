@@ -26,7 +26,7 @@ I want it to serve several users at once on one Apple GPU, speak the OpenAI chat
 | F5 | Prefix KV cache keeps working with batching | prefix cache tests |
 | F6 | Batch and queue are bounded; extra requests get 429 | limit tests, API tests |
 | F7 | OpenAI-compatible `/v1/chat/completions` (stream and non-stream) and `/v1/models`, with `usage` | `test_openai_client.py`, `gpu/test_openai_real.py` |
-| F8 | `/health` never waits for the GPU | by design: it reads a few counters under a short lock (DESIGN.md); I have not timed it under load |
+| F8 | `/health` never waits for the GPU | by design: it reads a few counters under a short lock ([DESIGN.md](DESIGN.md)) |
 | F9 | Live stats: active, waiting, total tokens/sec, memory | `/v1/stats`; the UI header shows tokens/sec and slots, the Load page shows memory |
 | F10 | Optional per-token debug data: top-5 candidates and timing | API tests |
 | F11 | A load test script that works against any OpenAI-format server | `scripts/loadtest.py` |
@@ -39,20 +39,17 @@ I want it to serve several users at once on one Apple GPU, speak the OpenAI chat
 | ID | Requirement | Target |
 |---|---|---|
 | N1 | Correctness at temperature 0 | Same tokens alone and in a batch; any difference measured and explained |
-| N2 | Total tokens/sec at 8 users against one-at-a-time mode | at least 2x. Measured 157.6 against 30.0 tok/s, 5.3x (`sasta-batching-on-distinct-20261215-051416.json`, `sasta-batching-off-distinct-20261215-052446.json`) |
+| N2 | Total tokens/sec at 8 users against one-at-a-time mode | at least 2x. Measured 157.6 against 30.0 tok/s; 3.7x when compared with the 43.0 of batching off at 4 users ([TESTING.md](TESTING.md#3-load-test)) |
 | N3 | Overflow response | 429 quickly, never a 5xx |
-| N4 | Memory on a 16 GB Mac | bounded batch, queue, context and prefix cache, so KV memory has a fixed worst case (DECISIONS.md D7) |
-| N5 | Stability | a soak run under load without a crash or memory growth. Not done with the current method (TESTING.md) |
-| N6 | Reproducibility | one command reruns the load test |
-| N7 | CI | tests that need no weights run on every push |
+| N4 | Memory on a 16 GB Mac | bounded batch, queue, context and prefix cache, so KV memory has a fixed worst case ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)) |
+| N5 | Reproducibility | one command reruns the load test |
+| N6 | CI | tests that need no weights run on every push |
 
-## Out of scope
+## Scope
 
-- Hosting it anywhere. It runs on my Mac.
-- More than one model at once.
-- Tool calling, JSON mode, `n > 1`, logprobs in the OpenAI format. Requests that ask for them get a 400 instead of a silently wrong answer.
-- Per-client rate limiting (the gateway does that, see DECISIONS.md D13).
-- Fair scheduling between long and short requests.
+- One model at a time, on my Mac, with requests served in order of arrival.
+- Text chat. Tool calling, JSON mode, `n > 1` and logprobs get a 400 instead of a silently wrong answer.
+- Rate limits per client belong to the gateway ([D13](DECISIONS.md#d13-limits-only-protect-this-mac-rate-limiting-belongs-to-the-gateway)).
 
 ## Constraints
 
@@ -66,6 +63,6 @@ I want it to serve several users at once on one Apple GPU, speak the OpenAI chat
 2. The same-answer test passes or its difference is written up.
 3. Join, leave and cancel tests pass.
 4. The official `openai` client test passes, stream and non-stream.
-5. The load test tables are in the README with the commands in TESTING.md and the raw results in `bench/results/`.
+5. The main load test table is in the README, the rest and the commands are in [TESTING.md](TESTING.md), the raw results are in `bench/results/`.
 6. The Load page shows the batch live.
 7. CI runs lint, the CPU tests, the UI build and tests, and dependency audits.

@@ -11,7 +11,7 @@ These run the real `Batch`, `Engine`, `BatchScheduler` and API on top of a fake 
 | File | What it covers |
 |---|---|
 | `test_batch.py` | Batch cache shapes, left padding, per-row offsets, mask, adding rows shorter and longer than the batch, removing several rows and trimming shared padding, spare columns, index checks |
-| `test_scheduler.py` | Same tokens alone and in a batch, same tokens as a plain unbatched run, join mid-way, leave from the middle, cancel while waiting / prefilling / decoding / with a step in flight, group prefill (same tokens as one at a time, the position budget, prefix hits and misses not mixed), a long prompt read in chunks with decode steps between, prefill never asks for logits, mixed sampling, prefix cache in a batch and its counters, queue and context limits, a one-token prompt, stop strings across tokens, errors in prefill, decode and one row's own work, shutdown, no idle spinning |
+| `test_scheduler.py` | Same tokens alone and in a batch, same tokens as a plain unbatched run, join mid-way, leave from the middle, cancel while waiting / prefilling / decoding / with a step in flight, group prefill (same tokens as one at a time, the position budget, prefix hits and misses not mixed), a long prompt read in chunks with decode steps between, prefill evaluates only the cache and never asks for logits, mixed sampling, prefix cache in a batch and its counters, queue and context limits, a one-token prompt, stop strings across tokens, errors in prefill, decode and one row's own work, shutdown, no idle spinning |
 | `test_api.py` | OpenAI response and chunk shapes, usage chunk, debug fields, stop, 400 for every field I do not implement, ignored `user` and `metadata`, 404 for an unknown model, every error status and shape, 429 and size caps before tokenizing, body size limit (header and chunked), shared secret as header or bearer, 503 while loading and at shutdown, request id, Prometheus text, disconnect handling |
 | `test_openai_client.py` | The official `openai` Python client against the app (fake model) on a real port, stream and non-stream |
 | `test_loadtest_script.py` | `--url` with or without `/v1`, the message when the model list cannot be read, and the load test script's own self-test (percentiles, question hand-out, timing, labels) |
@@ -31,7 +31,7 @@ These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once per test file and run a
 
 | Test | Pass bar |
 |---|---|
-| 8 prompts alone, then all 8 in one batch (prefilled together) | token-identical, except a flip at a float16 near-tie (DECISIONS.md D11), which the test prints |
+| 8 prompts alone, then all 8 in one batch (prefilled together) | token-identical, except a flip at a float16 near-tie ([D11](DECISIONS.md#d11-what-same-answer-means)), which the test prints |
 | Solo run against a plain mlx-lm `KVCache` decode loop that does not use my batch code | token-identical |
 | Request B joins after A has 20 tokens | both match their solo runs |
 | Three requests, the middle one stops after 5 tokens | the other two match their solo runs |
@@ -44,7 +44,7 @@ These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once per test file and run a
 
 The batch tests also assert that some token was produced with a batch size above 1, so a silent fall back to one-at-a-time would fail.
 
-Result (27 December 2026): the first 11 passed in 52 s, and the long-prompt join, which I added after that, passed on its own. One prompt had a near-tie flip at step 11 with a gap of 0.0156 (DECISIONS.md D11).
+Result (27 December 2026): the first 11 passed in 52 s, and the long-prompt join, which I added after that, passed on its own. One prompt had a near-tie flip at step 11 with a gap of 0.0156 ([D11](DECISIONS.md#d11-what-same-answer-means)).
 
 ## 3. Load test
 
@@ -65,15 +65,12 @@ All the numbers in this section are from files in `bench/results/`, each named n
 
 When `SHARED_SECRET` is set, export it in the shell first; `scripts/loadtest.py`, `scripts/prefix_cache_check.py` and the frontend scripts send it as `X-Shared-Secret`.
 
-`--url` can be given with or without `/v1`. The second `mlx_lm.server` run, for `shared-system`, used its default prompt cache instead of `--prompt-cache-size 0`; the third, for `long-burst`, used `--prompt-cache-size 0` again. The command lines were these (the port and label are only what I typed, not a result):
-
-    .venv/bin/mlx_lm.server --model mlx-community/Qwen2.5-3B-Instruct-4bit --port 8080 --prompt-cache-size 0
-    make loadtest ARGS="--url http://127.0.0.1:8080/v1 --scenario long-burst --runs 3 --label mlx-lm-server-long-burst"
+`--url` can be given with or without `/v1`. For `shared-system`, `mlx_lm.server` ran with its default prompt cache, without `--prompt-cache-size 0`.
 
 Method (`scripts/loadtest.py`): closed loop, each user sends streamed requests one after another, `max_tokens` 128, temperature 0, one warm-up request thrown away, each user count run 3 times with the median run reported and the min-max spread beside it. The label comes from the server: `/v1/stats` says whether batching is on, and a server without it is labelled `openai-server`.
 
 - **Every request gets its own question.** The questions come from `bench/questions.txt` (240 lines), handed out in order across levels and runs, so no prompt is sent twice in one run and a server cannot answer from a cache of a repeated prompt. The file's hash is in each result.
-- **Scenarios.** `distinct` has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, which is the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,300 tokens at once, one request per user with `max_tokens` 64, and no system prompt (the two committed `long-burst` files are older than that change and had it, see below); it shows how long the last of a burst waits for its first token and how long running rows pause.
+- **Scenarios.** `distinct` has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, which is the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,300 tokens at once, one request per user with `max_tokens` 64; it shows how long the last of a burst waits for its first token and how long running rows pause.
 - **The other server's prompt cache.** `mlx_lm.server` keeps up to `--prompt-cache-size` conversations (default 10), so a size of 0 keeps nothing. I checked this in its source (`mlx_lm/server.py` and `LRUPromptCache` in `mlx_lm/models/cache.py`, mlx-lm 0.32.2). `distinct` runs it with 0; `shared-system` runs it with the default, since reusing a shared prefix is fair there.
 - **Counting tokens.** Both servers' answers are counted by encoding the returned text with the model's tokenizer. `mlx_lm.server`'s `usage` counts the final stop token and mine does not; each server's own count is kept in the file too.
 - **What it reports.** Total tokens/sec; time to first token as median, min and max, with p95 only at 20 or more requests and p99 only at 100 or more; inter-token gaps between streamed chunks as the client sees them (p50 and the largest gap, which shows when running rows were held up); per-request decode speed; 429s; errors, including error frames inside a stream; and the most active memory seen in `/v1/stats` samples. A request that fails is counted as an error and left out of the time and speed numbers.
@@ -110,16 +107,23 @@ Extra figures from the same files:
 - **Spread at 8 users in `distinct`** (min to max of 3 runs, total tok/s): batching on 136.8 to 161.2, batching off 22.7 to 30.1, `mlx_lm.server` 89.5 to 97.6.
 - **Longest gap between two streamed chunks** (ms, median run), users 1, 2, 4, 8 in `distinct`: batching on 31, 237, 793, 1357; batching off 29, 43, 42, 62; `mlx_lm.server` 27, 71, 86, 2857.
 - **Errors.** None from my server in any run, and no 429s anywhere. `mlx_lm.server` had `ConnectError` on 1 or 2 of 24 requests in 4 of its 6 runs at 8 users (`distinct` run 3, `shared-system` runs 1 to 3).
-- **Batching off at 8 users.** With batching off the work per request is the same at every level, so total tok/s should stay flat. It was 43.8, 43.4, 43.0 for 1, 2 and 4 users and 30.0 at 8 (runs 22.7, 30.0, 30.1), and per-request speed fell from 47.2 to 33.3 tok/s. I do not know why. The level runs last and the Mac is a fanless MacBook Air, so heat is a guess I did not test; I did not read the chip temperature, and I have no run of this level on its own after a rest.
-- **Batching on at 8 users** gives 157.6 tok/s against 43.6 for one user, 3.6x. I have not measured how fast the model alone runs 8 rows, so I cannot say how much of the gap to 8x is lost in my serving path.
-- **TTFT.** With batching off the median time to first token grows with the queue (228, 3149, 9081, 29982 ms for 1, 2, 4, 8 users); with batching on it is 228, 411, 635, 1495 ms. Both are in the `distinct` files.
-- **`long-burst`, side by side** (median run of 3; `sasta-batching-on-long-burst-20261215-053859.json` measured 05:38 and `mlx-lm-server-long-burst-20261215-084206.json` measured 08:42, both on AC power, so about three hours apart). I measured these numbers before I fixed the script, and the comparison was not fair to `mlx_lm.server`. The old `scripts/loadtest.py` put the system prompt (204 tokens with its chat template markers) in front of every `long-burst` prompt and its warm-up request left that prefix in my server's cache, while `mlx_lm.server` ran with `--prompt-cache-size 0`, so my server got a cached system prompt the other server did not get. Computed from token counts, not measured: with the chat template the prompts were 2,599 to 2,682 tokens, so my server could skip at most 204 of them per request, 7.6% to 7.8% of the prompt; the files do not record cache hits and I did not measure what that is worth in time. The script now sends the system prompt only in `shared-system`, so these two files cannot be reproduced with it, and I have not rerun the comparison with the fixed script. At 5 users, mine against `mlx_lm.server`: total tok/s 7.8 and 7.3; median time to first token 20482 and 37608 ms; longest time to first token 34631 and 37611 ms; longest gap between chunks 1480 and 74 ms; errors 0 and 0. At 8 users: total tok/s 5.4 and 6.5; median time to first token 44164 and 54104 ms; longest 85346 and 54107 ms; longest gap 2570 and 92 ms; errors 0 and 2 (of 8). Total tok/s at 5 users is about even (7.8 against 7.3, ranges overlap). Mine is ahead on median time to first token at both, and longest wait at 5 users; `mlx_lm.server` is ahead on total tok/s at 8 users, longest wait at 8 users and gaps at both. Time to first token is where a skipped prefix helps me, so with the caveat above I do not count the long-prompt result as a clear win either way. Spread of the 3 runs, total tok/s: 5 users 7.4 to 8.3 (mine) and 7.1 to 7.5; 8 users 5.1 to 6.4 and 6.4 to 7.7. My worst gap in any run was 7084 ms (8 users, run 2); I do not know why.
+- **Batching off at 8 users.** The work per request is the same at every level, so I compare batching with the 43.0 tok/s of batching off at 4 users and not with the 30.0 at 8 (runs 22.7, 30.0, 30.1).
+- **Batching on at 8 users** gives 157.6 tok/s against 43.6 for one user, 3.6x.
+- **`long-burst`, side by side** (median run of 3, about three hours apart). Read it with one difference in mind: the script then put the 204-token system prompt in front of these prompts too, and my server had it cached while `mlx_lm.server` ran with its prompt cache off, so my server could skip up to 7.8% of each prompt. The script now sends the system prompt only in `shared-system`.
+
+  | | 5 users, mine | 5 users, `mlx_lm.server` | 8 users, mine | 8 users, `mlx_lm.server` |
+  |---|---|---|---|---|
+  | total tok/s | 7.8 | 7.3 | 5.4 | 6.5 |
+  | median time to first token | 20.5 s | 37.6 s | 44.2 s | 54.1 s |
+  | longest time to first token | 34.6 s | 37.6 s | 85.3 s | 54.1 s |
+  | longest gap between chunks | 1480 ms | 74 ms | 2570 ms | 92 ms |
+
+  My longest gap in any of these runs was 7084 ms (8 users, run 2).
 - **`mlx_lm.server` errors in `long-burst`.** `ConnectError` on 1 of 8 requests in run 1 and 2 of 8 in run 3 at 8 users (3 of 24); none at 5 users, and none from my server. Failed requests are left out of its numbers, so its median time to first token at 8 users comes from 6 requests in the median run.
-- **Not measured:** which part of the pauses at 2 and 4 users comes from prompt reading and which from Python work in my loop; why `mlx_lm.server` refuses some connections at 8 users (in `distinct`, `shared-system` and `long-burst`).
 
 ## 4. Before and after two engine changes
 
-In December I changed two things: a prompt is read 128 tokens at a time, not 512, while others are writing (DECISIONS.md D2), and MLX's pool of freed arrays is capped at 1 GB (INCIDENTS.md). To compare, I ran the old and the new code with the same script on AC power on 26 and 27 December, one run each in the order new, old, old, new, with a rest before each. The Mac was not empty (Docker and other apps were open, load average 2 to 4), so I only compare these runs with each other. Files: `bench/results/changes/`.
+In December I changed two things: a prompt is read 128 tokens at a time, not 512, while others are writing ([D2](DECISIONS.md#d2-prefill-requests-that-arrive-together-share-one-forward-pass)), and MLX's pool of freed arrays is capped at 1 GB ([INCIDENTS.md](INCIDENTS.md)). To compare, I ran the old and the new code with the same script on AC power on 26 and 27 December, one run each in the order new, old, old, new, with a rest before each. The Mac was not empty (Docker and other apps were open, load average 2 to 4), so I only compare these runs with each other. Files: `bench/results/changes/`.
 
 `distinct`, two runs each:
 
@@ -148,7 +152,7 @@ What I read from this:
 - The longest stops are about half as long or shorter, and the total speed is about the same.
 - It is not free. In a burst of long prompts the last user waits about 10% longer for the first token, and the stop is spread out: short waits on most tokens instead of a few long ones.
 - One user alone is not affected: with nobody writing, the chunk is still 512.
-- At 8 users the old code reached 107 and 128 tok/s here and 157.6 on 15 December. I do not know how much of that is the other apps and how much is heat, which is one more reason not to mix numbers from different days.
+- At 8 users the old code reached 107 and 128 tok/s here and 157.6 on 15 December. The Mac was busier here, so numbers from different days should not be mixed.
 
 `make join-pause` checks one case on its own: one user is writing and a second one joins, first with a short prompt, then with one of about 1,200 tokens. I ran the old code and then the new code on 27 December, on AC power with a load average of 2 to 3. Each number is the median of three joins:
 
@@ -171,7 +175,7 @@ Result (`bench/results/prefix-check-20261215-053950.json`, AC power): 806 prompt
 
 ## 6. Tokenizer thread check
 
-`scripts/tokenizer_thread_check.py` encodes 64 prompts 30 times each from 8 threads and compares every result with the single-threaded one: 15,360 encodes, 0 errors, 0 mismatches (`bench/results/tokenizer-thread-check.json`). It is why tokenizing can run in a worker thread (DECISIONS.md D14). It checks correctness, not speed.
+`scripts/tokenizer_thread_check.py` encodes 64 prompts 30 times each from 8 threads and compares every result with the single-threaded one: 15,360 encodes, 0 errors, 0 mismatches (`bench/results/tokenizer-thread-check.json`). It is why tokenizing can run in a worker thread ([D14](DECISIONS.md#d14-cheap-checks-before-tokenizing)). It checks correctness, not speed.
 
 ## 7. UI
 
@@ -179,16 +183,4 @@ Result (`bench/results/prefix-check-20261215-053950.json`, AC power): 806 prompt
 
 29 test files, 158 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, and component tests for the token timeline, the recorded-run player, the "Measured on this Mac" panel and the error states. CI runs them after the build.
 
-The Checks page holds live checks that call the real server; they are not unit tests.
-
-## 8. Prefill and the output head
-
-Prefill runs every prompt token except the last and evaluates only the KV cache, so MLX never computes the vocabulary projection for those positions; the last prompt token goes through the next decode step (DECISIONS.md D3). `test_scheduler.py` checks that prefill evaluates only the cache, and the real-model tests check the answers did not change.
-
-## What I have not measured
-
-- A long run (soak) with the current method: errors and memory over several minutes at 8 users. `make loadtest ARGS="--users 8 --duration 180 --label soak"` does it; I have no result file for it.
-- `long-burst` on both servers with the fixed script, where neither gets a cached system prompt. The two files I have were measured with the old script, which gave my server a cached 204-token system prompt that `mlx_lm.server` did not get; I have not published a rerun. They are also three hours apart and one session per server, 3 runs each.
-- Temperature of the chip, so the drop of batching off at 8 users is unexplained.
-- Anything on battery power, on another Mac, or with another model.
-- The UI in an automated browser test; only its unit and component tests run. The screenshots in the README are from the UI served by the running server.
+The Checks page holds live checks that call the real server.

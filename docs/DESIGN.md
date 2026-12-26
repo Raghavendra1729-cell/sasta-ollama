@@ -1,40 +1,41 @@
 # Design
 
-## What it is
+A FastAPI server runs `mlx-community/Qwen2.5-3B-Instruct-4bit` on the Mac's GPU through MLX. The prefill and decode loop, the batch KV cache, the prefix cache and the OpenAI-compatible API are my code; the Qwen2 model code and the tokenizer are mlx-lm's. A React UI is served from the same port. The reasons behind each choice are in [DECISIONS.md](DECISIONS.md).
 
-A FastAPI server that runs `mlx-community/Qwen2.5-3B-Instruct-4bit` on the Mac's GPU through MLX, with my own prefill and decode loop, my own batch KV cache, a prefix cache for repeated system prompts, and an OpenAI-compatible API. A React + TypeScript UI is served from the same port. The reasons behind each choice are in DECISIONS.md.
-
-## High level
+## The parts
 
 ```mermaid
-flowchart LR
-    C[OpenAI client / gateway / UI] -->|POST /v1/chat/completions| R[routes<br/>api/chat.py]
-    R -->|size checks, unsupported fields, queue room<br/>schemas, api/validation.py| S[request building<br/>services/completions.py]
-    S -->|tokenize in a worker thread| G[GenRequest]
-    G -->|submit, or 429| Q[(waiting queue<br/>bounded)]
-    subgraph GPU thread
-      L[scheduler loop<br/>services/scheduler.py] --> P[prefill a group or one chunk<br/>engine.py]
-      L --> D[one decode step for all rows<br/>engine.decode_step + sampler.py]
-      P -->|prompt done| B[Batch<br/>services/batch.py]
-      D --- B
-      P <--> X[(prefix cache<br/>services/prefix_cache.py)]
+flowchart TB
+    C["Client: UI, openai client or gateway"] -->|"POST /v1/chat/completions"| M["Middleware<br/>request id, body size"]
+    M --> R["Route: api/chat.py<br/>secret, fields, model name, queue room"]
+    R -->|"worker thread"| K["Build the request: completions.py<br/>chat template, tokens, prefix key"]
+    K -->|"submit: context limit, queue limit"| Q[("Waiting queue<br/>MAX_QUEUE")]
+    subgraph T["GPU thread: scheduler.py"]
+        A["Admit a group that fits"] --> P["Prefill: engine.py<br/>a group in one pass, or one chunk"]
+        P -->|"finished prompt is a new row"| B[("Batch KV cache: batch.py<br/>MAX_BATCH rows")]
+        B <--> D["Decode: one step for all rows<br/>engine.py, sampler.py"]
+        P <--> X[("Prefix cache: prefix_cache.py")]
+        D --> O["Per row: text, stop strings, limits<br/>stops.py"]
+        O -->|"next turn"| A
     end
-    Q --> L
-    L -->|token, done, error events| E[per-request asyncio queue]
-    E --> R
-    R -->|JSON or SSE| C
-    H[GET /health, /v1/stats, /metrics] -. short lock .-> L
+    Q --> A
+    O -->|"token, done and error events"| E["One asyncio queue per request"]
+    E --> F["JSON or SSE"]
+    F --> C
+    H["GET /health, /v1/stats, /metrics"] -.->|"reads counters under a short lock"| T
 ```
 
-Layers (paths are under `backend/app/`):
+| Folder under `backend/app/` | What it does |
+|---|---|
+| `api/` | Everything HTTP: routes, checks that answer with a status code, SSE, client disconnect, body size, request id, shared secret |
+| `services/` | The engine, which never sees HTTP: the loop (`scheduler.py`), model calls and prefill (`engine.py`), the batch cache (`batch.py`), sampling (`sampler.py`), text and stop strings (`stops.py`), the prefix cache, loading the model in the background (`model_host.py`), counters and Prometheus text |
+| `schemas/`, `errors.py`, `config.py` | The request model and the OpenAI fields I refuse, the error shape, every setting |
 
-- `api/` holds everything HTTP: routes, checks that answer with a status code (`validation.py`), SSE framing, client disconnect, the body size limit and the shared-secret dependency.
-- `services/` holds the logic and never sees HTTP: `completions.py` (building a `GenRequest`, OpenAI response shapes as plain dicts), `scheduler.py` (the loop), `engine.py` (model calls and prefill state), `batch.py` (batch KV cache), `sampler.py`, `stops.py` (detokenizing and stop strings), `metrics.py` (counters and per-request timing), `prefix_cache.py`, `model_host.py` (background model load), `prometheus.py`.
-- `schemas/chat.py` holds the Pydantic request model and the list of OpenAI fields that are refused, `errors.py` the OpenAI error shape, `config.py` every setting and the sampling defaults.
+Outside the backend: `frontend/` is the UI, `scripts/` the load test and the checks, `bench/` the questions and the result files, `monitoring/` Prometheus and Grafana.
 
 ## One request
 
-1. The route validates the body. Fields that would change the answer and are not implemented get 400 (`unsupported_parameter`); the model name, `n`, message count and size are checked, and a full queue is refused with 429 before any tokenizing.
+1. Middleware gives the request an id and stops a body that is too big. The route checks the secret (if one is set) and the body. Fields that would change the answer and are not implemented get 400 (`unsupported_parameter`); the model name, `n`, message count and size are checked, and a full queue is refused with 429 before any tokenizing.
 2. The prompt is rendered with the chat template and tokenized in a worker thread. If it starts with a system message, its tokens become the prefix-cache key.
 3. `scheduler.submit` checks the context limit (400 if the prompt does not fit, `max_tokens` lowered if only the answer does not fit) and the queue, then wakes the GPU thread.
 4. The GPU thread admits it with whatever else is waiting and fits, prefills it (from a prefix-cache clone on a hit), adds it to the batch, and from then on produces one token for it per decode step.
@@ -46,7 +47,7 @@ Layers (paths are under `backend/app/`):
 One thread owns the model and the batch. Each turn:
 
 1. Drop cancelled requests from the waiting queue.
-2. Admit, if nothing is being prefilled and a slot is free: take waiting requests in order while they fit the free slots and the prefill budget (rows times the longest prompt; 512 positions, or 128 while other rows are writing) and share the same prefix-cache situation. At least one is always taken.
+2. Admit, if nothing is being prefilled and a slot is free: take waiting requests in order of arrival while they fit the free slots and the prefill budget (rows times the longest prompt; 512 positions, or 128 while other rows are writing) and share the same prefix-cache situation. At least one is always taken.
 3. If something is being prefilled, read and send the decode step that is in flight first.
 4. Prefill: a group runs as one right-padded forward pass; a single prompt over the budget runs one chunk. Prefill covers every prompt token except the last, and only the cache is evaluated, so the output head never runs. A finished prompt's cache is added to the batch as a new row, with its last prompt token as the row's next input.
 5. Decode, one step ahead: start step n+1 on the GPU from step n's tokens (still an `mx.array`, plus the last prompt token of any row that just joined), then read step n's tokens with one `.tolist()` and, for each row, detokenize, check stop strings, EOS, `max_tokens` and cancel, and send the event. Rows that finished leave the batch and the in-flight step.
@@ -77,21 +78,17 @@ Requests prefilled together are right-padded to the longest and run on one mlx-l
 
 ## Prefix cache
 
-A thread-safe LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a clone and prefills only the rest. On a miss, prefill stops once at the end of the system prompt and saves the cache there. Per-row positions are what make a cached entry usable by any row.
+A thread-safe LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a clone and prefills only the rest. On a miss, a prompt that is read alone stops once at the end of the system prompt and saves the cache there; in a group, that part is cut out of the finished cache. Per-row positions are what make a cached entry usable by any row.
 
-## Failure handling
+## When a part fails
 
-- Bad input: 400 (or 404 for an unknown model, 413 for a big body) before anything reaches the GPU thread.
-- Full queue: 429 with `Retry-After: 2`.
-- Model not loaded yet: 503 with `Retry-After: 5`.
-- Error in one row's own work (detokenizer, stop strings, sending): that row gets an error event; the batch goes on.
-- Error while prefilling: the requests in that pass get an error event.
-- Error in the shared decode or sampling step: every running row gets an error event and the batch is reset. The loop goes on.
-- Shutdown: the GPU loop stops as soon as the stop signal arrives, without waiting for open requests to end; requests that are waiting or running get an error event with code `shutting_down` (a non-stream request answers 503); later submits are refused with 503.
-
-## Known limits
-
-- First come, first served: a long answer keeps its slot until it ends.
-- While a long prompt is read, running rows wait one chunk per turn (DECISIONS.md D2).
-- Rows are contiguous and copied on join and leave; paging would be the next step for long contexts.
-- One model, one Mac.
+| What fails | What the client sees | What happens to the others |
+|---|---|---|
+| Bad input | 400, 404 for an unknown model, 413 for a big body | nothing, it never reaches the GPU thread |
+| Full queue | 429 with `Retry-After: 2` | nothing |
+| Model not loaded, or loading failed | 503 with `Retry-After: 5` | the same for everyone; `/health` and `/metrics` still answer |
+| Client goes away | nothing | the row leaves the batch at the next step |
+| One row's own work (text, stop strings, sending) | an error event | the batch goes on |
+| A prefill pass | an error event for the requests in that pass | the running rows go on |
+| The shared decode or sampling step | an error event for every running row | the batch is reset and the loop goes on |
+| Shutdown | an error event with code `shutting_down`, or 503 without streaming | the GPU loop stops at once and does not wait for open requests; new requests get 503 |

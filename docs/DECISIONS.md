@@ -1,19 +1,19 @@
 # Decisions
 
-Each entry says what I picked, the alternative I did not pick, and why. Numbers are in TESTING.md and the README, each from a file in `bench/results/`.
+Each entry says what I picked, the alternative I did not pick, and why. Numbers are in [TESTING.md](TESTING.md) and the README, each from a file in `bench/results/`.
 
 ## Tools
 
 What I used each tool for here.
 
-- **MLX and mlx-lm** run the model on the Mac's GPU. The project is Apple Silicon only (REQUIREMENTS.md). I use mlx-lm for the Qwen2 model code and the tokenizer and write everything around it myself, because the serving loop and the batch cache were the point of the project (D1).
-- **FastAPI and uvicorn** serve the HTTP API and the built UI from one port. The request body is a Pydantic model, and the fields I refuse are listed next to it in `schemas/chat.py` (D9).
+- **MLX and mlx-lm** run the model on the Mac's GPU. The project is Apple Silicon only ([REQUIREMENTS.md](REQUIREMENTS.md)). I use mlx-lm for the Qwen2 model code and the tokenizer and write everything around it myself, because the serving loop and the batch cache were the point of the project ([D1](#d1-my-own-batch-kv-cache-left-padding-a-position-per-row)).
+- **FastAPI and uvicorn** serve the HTTP API and the built UI from one port. The request body is a Pydantic model, and the fields I refuse are listed next to it in `schemas/chat.py` ([D9](#d9-refuse-what-i-do-not-implement)).
 - **Server-sent events** carry streamed tokens, because that is the format the OpenAI client expects when `stream` is true.
-- **Plain Python threads**: one GPU thread owns the model; I did not use a separate model process because every token would cross a process boundary (D6). Tokenizing runs in a worker thread (`asyncio.to_thread`) because the tokenizer check showed that is safe (D14).
-- **Prometheus text on `/metrics`** gives request, token, queue and memory figures in the format Prometheus reads (API.md).
+- **Plain Python threads**: one GPU thread owns the model; I did not use a separate model process because every token would cross a process boundary ([D6](#d6-one-gpu-thread)). Tokenizing runs in a worker thread (`asyncio.to_thread`) because the tokenizer check showed that is safe ([D14](#d14-cheap-checks-before-tokenizing)).
+- **Prometheus text on `/metrics`** gives request, token, queue and memory figures in the format Prometheus reads ([API.md](API.md)).
 - **React, TypeScript and Vite** make the UI, with no libraries beyond React and the Geist fonts. A small Vite plugin reads `bench/results/*.json` at build time so the measured-results panel never holds a number I typed in (frontend/README.md).
-- **pytest with a fake model** runs the batching tests on the CPU, so CI needs no weights; the real-model tests are separate and run by hand (TESTING.md). **Vitest** runs the UI's unit and component tests. **ruff** is the linter and formatter for the Python.
-- **`mlx_lm.server`** is what I measure against, because it runs the same model file on the same runtime (D16). I did not compare with Ollama: it is not installed here.
+- **pytest with a fake model** runs the batching tests on the CPU, so CI needs no weights; the real-model tests are separate and run by hand ([TESTING.md](TESTING.md)). **Vitest** runs the UI's unit and component tests. **ruff** is the linter and formatter for the Python.
+- **`mlx_lm.server`** is what I measure against, because it runs the same model file on the same runtime ([D16](#d16-what-the-benchmark-compares)).
 
 ## D1. My own batch KV cache: left padding, a position per row
 
@@ -27,15 +27,13 @@ What I used each tool for here.
 
 **Alternative.** One request per turn, which was the first version: a burst of 8 short prompts became 8 single-row passes, each followed by a decode step, and time to first token grew in a staircase. Putting prefill tokens and decode tokens in the same forward pass under one budget, as vLLM does: it needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do, so it would mean writing my own attention. Batching long prompts together: a long prompt is already compute-bound, so a second one in the same pass makes the first caller wait for both and gains little.
 
-**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. TESTING.md section 4 has the numbers for 512 against 128, and `make join-pause` measures one join on its own.
+**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. [TESTING.md](TESTING.md) section 4 has the numbers for 512 against 128, and `make join-pause` measures one join on its own.
 
 ## D3. Prefill never computes the output head
 
 **Picked.** Prefill runs the prompt except its last token and evaluates only the cache. The last prompt token is fed by the next shared decode step, which produces the request's first generated token together with every other row's next token.
 
-**Alternative.** Asking prefill for the last position's logits; see Why.
-
-**Why.** Under lazy evaluation the vocabulary projection (151,936 outputs per position) only runs if its result is evaluated. Asking for the last position's logits still computed the head for every position in the chunk. Not evaluating the logits at all is the simplest way to skip it, and the first token costs no extra forward pass.
+**Alternative.** Asking prefill for the last position's logits. Under lazy evaluation the vocabulary projection (151,936 outputs per position) only runs if its result is evaluated. Asking for the last position's logits still computed the head for every position in the chunk. Not evaluating the logits at all is the simplest way to skip it, and the first token costs no extra forward pass.
 
 ## D4. Decode runs one step ahead of the CPU
 
@@ -57,7 +55,7 @@ What I used each tool for here.
 
 ## D7. Limits: wait for a slot, 429 for a full queue
 
-**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GB (INCIDENTS.md, "Freed memory grew to 9 GB in a burst of long prompts"). `/v1/stats` shows both active and cache memory.
+**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GB ([INCIDENTS.md](INCIDENTS.md), "Freed memory grew to 9 GB in a burst of long prompts"). `/v1/stats` shows both active and cache memory.
 
 **Alternative.** The earlier memory check, which paused admission above a `MEMORY_LIMIT_GB`: with the default limit and these sizes it could never fire, and it ignored the buffer cache and other processes, so it looked like protection without being any.
 
@@ -69,9 +67,9 @@ What I used each tool for here.
 
 ## D9. Refuse what I do not implement
 
-**Picked.** `response_format` other than plain text, `tools`, `tool_choice`, `functions`, `logprobs`, `logit_bias`, presence and frequency penalties and `seed` get a 400 with code `unsupported_parameter` and the field in `param`. Harmless fields such as `user` and `metadata` are ignored. Invalid bodies are 400 and an unknown model is 404, as OpenAI does. The defaults that differ from OpenAI's (temperature 0.7, top_p 0.9, `max_tokens` 256) are listed in API.md.
+**Picked.** `response_format` other than plain text, `tools`, `tool_choice`, `functions`, `logprobs`, `logit_bias`, presence and frequency penalties and `seed` get a 400 with code `unsupported_parameter` and the field in `param`. Harmless fields such as `user` and `metadata` are ignored. Invalid bodies are 400 and an unknown model is 404, as OpenAI does. The defaults that differ from OpenAI's (temperature 0.7, top_p 0.9, `max_tokens` 256) are listed in [API.md](API.md).
 
-**Alternative.** Dropping unknown fields silently, as the first version did; or implementing constrained decoding (a JSON grammar over the 151,936-token vocabulary), which is out of scope.
+**Alternative.** Dropping unknown fields silently, as the first version did.
 
 **Why.** Before, these fields were dropped silently, so a client asking for JSON got prose with a 200 and could not tell. A gateway can send a 400 to another provider. Constrained decoding (a JSON grammar over the 151,936-token vocabulary) is out of scope.
 
@@ -111,16 +109,10 @@ What I used each tool for here.
 
 **Alternative.** Python's default 5 ms switch interval.
 
-**Why.** The GPU thread gives up the GIL on every MLX sync. With the default 5 ms interval it could wait behind the event loop formatting SSE chunks. With one sync per step (D4, D5) this matters less than when it was added, and I have not measured it again.
+**Why.** The GPU thread gives up the GIL on every MLX sync. With the default 5 ms interval it could wait behind the event loop formatting SSE chunks.
 
 ## D16. What the benchmark compares
 
 **Picked.** My server with batching on and off, and `mlx_lm.server` on the same model file. Every request in a run uses a different question from `bench/questions.txt`, so no server can answer from a cache of a repeated prompt; `mlx_lm.server` runs with `--prompt-cache-size 0` in the `distinct` scenario and with its default cache in `shared-system`, where reusing a shared prefix is fair. Tokens are counted for both servers by encoding the returned text with the model's tokenizer, because `mlx_lm.server`'s usage counts the final stop token and mine does not. Percentiles are only reported where the sample supports them.
 
-**Alternative.** Every user sending the same few prompts, which is what the first version of my load test did. It let `mlx_lm.server` answer repeats from its whole-conversation cache while mine read them again, so those results are deleted (INCIDENTS.md). I also did not compare with Ollama: it is not installed here, and it would be a different model file and runtime.
-
-## Limits I accept
-
-- Batching raises total throughput, not the speed of one request.
-- First come, first served: a long answer keeps its slot until it ends.
-- One model, one Mac.
+**Alternative.** Every user sending the same few prompts, which is what the first version of my load test did. It let `mlx_lm.server` answer repeats from its whole-conversation cache while mine read them again, so those results are deleted ([INCIDENTS.md](INCIDENTS.md)). Comparing with Ollama would mix in a different model file and runtime.
