@@ -33,14 +33,5 @@ build/
 .vscode/
 *.swp
 
-# personal notes
-READ_TO_UNDERSTAND*
-read_to_understand*
-*_to_understand*
-build-status.md
-morning-summary.md
-notes.local/
-scratch/
-
 # monitoring secrets
 monitoring/*_token
