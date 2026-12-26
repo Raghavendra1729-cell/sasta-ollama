@@ -43,7 +43,7 @@ MacBook Air M2, 16 GB, on AC power, 15 December 2026. Speed changes with what el
 
 - **Batching** gives 3.7x the total speed of one request at a time (157.6 against 43.0, the batching-off figure at 4 users). At 8 users batching off fell to 30.0 and I do not know why, so I do not use the bigger ratio.
 - **Prefix cache.** With a long shared system prompt, the first token came after 117 ms instead of 2397 ms ([file](bench/results/prefix-check-20261215-053950.json)).
-- **Shorter stops when someone joins.** After those runs I made the server read a new prompt in smaller pieces while others are writing. The longest stop at 8 users went from 1738 and 2048 ms to 528 and 563 ms, at about the same total speed ([before and after](docs/TESTING.md#4-before-and-after-two-engine-changes)).
+- **Shorter stops when someone joins.** After those runs I made the server read a new prompt in smaller pieces while others are writing. The longest stop at 8 users went from 1738 and 2048 ms to 528 and 563 ms, at about the same total speed. With one user writing and a second one sending about 1,200 tokens, it went from 1385 to 376 ms, and the second user's first token came about 6% later ([before and after](docs/TESTING.md#4-before-and-after-two-engine-changes)).
 
 **Where it is weaker.** `mlx_lm.server` pauses running requests less at 2 and 4 users (71 and 86 ms, against 237 and 793 ms for mine in the table's runs; mine is about 500 ms at 4 users after the change). Long prompts are slow: with 8 prompts of about 2,300 tokens at once, the last user waits about a minute. `mlx_lm.server` also refused 1 or 2 of 24 connections in some 8-user runs, which are left out of its numbers.
 

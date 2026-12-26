@@ -1,0 +1,70 @@
+{
+ "label": "join-pause-before",
+ "date": "2026-12-27T01:21:17+05:30",
+ "url": "http://127.0.0.1:8011/v1",
+ "model": "mlx-community/Qwen2.5-3B-Instruct-4bit",
+ "long_tokens": 1200,
+ "machine": {
+  "cpu": "Apple M2",
+  "macos": "27.2.1",
+  "power": "Now drawing from 'AC Power'",
+  "load_average": [
+   3.15,
+   3.81,
+   7.19
+  ],
+  "mlx": "0.32.5",
+  "mlx-lm": "0.32.2",
+  "transformers": "5.26.0"
+ },
+ "results": {
+  "short": {
+   "median": {
+    "longest_pause_ms": 236.6,
+    "usual_gap_ms": 23.1,
+    "joiner_ttft_ms": 277.1
+   },
+   "runs": [
+    {
+     "longest_pause_ms": 238.8,
+     "usual_gap_ms": 23.3,
+     "joiner_ttft_ms": 277.1
+    },
+    {
+     "longest_pause_ms": 236.3,
+     "usual_gap_ms": 23.1,
+     "joiner_ttft_ms": 265.1
+    },
+    {
+     "longest_pause_ms": 236.6,
+     "usual_gap_ms": 22.4,
+     "joiner_ttft_ms": 279.0
+    }
+   ]
+  },
+  "long": {
+   "median": {
+    "longest_pause_ms": 1384.9,
+    "usual_gap_ms": 22.1,
+    "joiner_ttft_ms": 3639.0
+   },
+   "runs": [
+    {
+     "longest_pause_ms": 1384.9,
+     "usual_gap_ms": 22.0,
+     "joiner_ttft_ms": 3639.0
+    },
+    {
+     "longest_pause_ms": 1363.6,
+     "usual_gap_ms": 22.1,
+     "joiner_ttft_ms": 3580.0
+    },
+    {
+     "longest_pause_ms": 1427.7,
+     "usual_gap_ms": 22.2,
+     "joiner_ttft_ms": 3713.1
+    }
+   ]
+  }
+ }
+}

@@ -150,7 +150,16 @@ What I read from this:
 - One user alone is not affected: with nobody writing, the chunk is still 512.
 - At 8 users the old code reached 107 and 128 tok/s here and 157.6 on 15 December. I do not know how much of that is the other apps and how much is heat, which is one more reason not to mix numbers from different days.
 
-`make join-pause` checks one case on its own: one user is writing and a second one joins, first with a short prompt, then with one of about 1,200 tokens. I have no published numbers from it yet, because the Mac was busy with other work when I ran it.
+`make join-pause` checks one case on its own: one user is writing and a second one joins, first with a short prompt, then with one of about 1,200 tokens. I ran the old code and then the new code on 27 December, on AC power with a load average of 2 to 3. Each number is the median of three joins:
+
+| Second user's prompt | | Before | After |
+|---|---|---|---|
+| short | longest stop for the first user | 237 ms | 241 ms |
+| short | second user's time to first token | 277 ms | 272 ms |
+| about 1,200 tokens | longest stop for the first user | 1385 ms | 376 ms |
+| about 1,200 tokens | second user's time to first token | 3639 ms | 3853 ms |
+
+The usual gap between tokens was 21 to 23 ms in all four. So the change helps when the new prompt is long, and the user who sends it waits about 6% longer.
 
 ## 5. Prefix cache check
 
