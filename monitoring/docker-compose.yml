@@ -4,7 +4,7 @@ name: sasta-monitoring
 
 services:
   prometheus:
-    image: prom/prometheus:v2.55.1
+    image: prom/prometheus:v3.13.7
     volumes:
       - .:/etc/prometheus:ro
       - prometheus-data:/prometheus
@@ -12,18 +12,25 @@ services:
     mem_limit: 256m
 
   grafana:
-    image: grafana/grafana:11.3.1
+    image: grafana/grafana:13.4.1
     environment:
-      # anyone who can open 127.0.0.1 on this Mac may look, nobody can edit, so there is no password
+      # Visitors get the Viewer role without a login. The admin account is never created and
+      # password logins are off (form and basic auth), so changes are made in the files here.
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/sasta.json
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports: ["127.0.0.1:3005:3000"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 2s
+      retries: 60
     mem_limit: 256m
     depends_on: [prometheus]
 

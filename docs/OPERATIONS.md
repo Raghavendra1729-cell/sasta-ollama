@@ -164,7 +164,7 @@ With the server running and Docker open:
     make monitoring-up      # Grafana on http://127.0.0.1:3005, Prometheus on http://127.0.0.1:9095
     make monitoring-down    # stops both and keeps the stored metrics
 
-Both come from `monitoring/docker-compose.yml`, listen on `127.0.0.1` only, and use their own project name (`sasta-monitoring`) and ports, so they run next to my gateway's stack. The server itself stays outside Docker because it needs the Apple GPU; Prometheus reaches it at `host.docker.internal:8000` every 5 s. Grafana opens without a login and is read only. I stop both before a benchmark I care about.
+Both come from `monitoring/docker-compose.yml`, listen on `127.0.0.1` only, and use their own project name (`sasta-monitoring`) and ports, so they run next to my gateway's stack. The server itself stays outside Docker because it needs the Apple GPU; Prometheus reaches it at `host.docker.internal:8000` every 5 s. Grafana opens without a login, as a viewer. No Grafana account exists and password logins are off, so the dashboard is changed in its file, not in the browser. I stop both before a benchmark I care about.
 
 If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta_token` (git ignores `monitoring/*_token`) and uncomment the `authorization:` block in `monitoring/prometheus.yml`. Prometheus then sends `Authorization: Bearer <secret>`, which the server accepts.
 
