@@ -164,3 +164,9 @@ def test_tiny_positive_temperature_is_greedy_and_never_nan():
     tokens, top5 = sample_batch(logits, [1e-40, 1e-30], [1.0, 1.0], [0, 0], want_top5=True)
     assert tokens.tolist() == [1, 2]
     assert not mx.any(mx.isnan(top5[1])).item()
+
+
+def test_a_top_p_too_small_for_float32_still_picks_the_top_token():
+    logits = mx.array([[1.0, 2.0, 3.0, 0.0]])
+    picks = {sample_batch(logits, [1.0], [1e-50], [0])[0].item() for _ in range(20)}
+    assert picks == {2}

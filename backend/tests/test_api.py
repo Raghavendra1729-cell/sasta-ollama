@@ -1066,3 +1066,15 @@ def test_a_taken_port_stops_with_a_message_that_says_what_to_do():
         with pytest.raises(SystemExit, match=f"127.0.0.1:{port} .*set PORT in .env"):
             exit_if_port_taken("127.0.0.1", port)
     exit_if_port_taken("127.0.0.1", port)
+
+
+def test_half_an_emoji_is_400_not_500(client):
+    headers = {"Content-Type": "application/json"}
+    body = '{"messages": [{"role": "user", "content": "cut \\ud83d"}]}'
+    response = client.post(URL, content=body, headers=headers)
+    assert response.status_code == 400
+    assert response.json()["error"]["param"] == "messages.0.content"
+
+    body = '{"model": "\\ud83d", "messages": [{"role": "user", "content": "Hi"}]}'
+    response = client.post(URL, content=body, headers=headers)
+    assert response.status_code == 404

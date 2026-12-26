@@ -37,6 +37,11 @@ class ChatMessage(BaseModel):
     def content_must_not_be_blank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("content must not be blank or whitespace-only")
+        try:
+            value.encode()
+        except UnicodeEncodeError as error:
+            # half of an emoji, for example, when a client cut the text in the middle of one
+            raise ValueError("content is not valid Unicode text") from error
         return value
 
 

@@ -6,6 +6,8 @@ from app.config import DEFAULT_TEMPERATURE, DEFAULT_TOP_K, DEFAULT_TOP_P
 
 # below this, logits / temperature can overflow float32 and softmax gives NaN
 MIN_TEMPERATURE = 1e-5
+# below about 1e-38 a top_p is 0 in float32, no token is kept and the pick is random
+MIN_TOP_P = 1e-6
 
 
 @dataclass
@@ -29,7 +31,7 @@ def _filter(probs: mx.array, top_ps: list[float], top_ks: list[int]) -> mx.array
     """Zeroes the probabilities outside each row's top-k, then outside its top-p nucleus."""
     vocab = probs.shape[-1]
     k = mx.array([x if 0 < x < vocab else vocab for x in top_ks], dtype=mx.int32)[:, None]
-    p = mx.array(top_ps, dtype=mx.float32)[:, None]
+    p = mx.array([max(x, MIN_TOP_P) for x in top_ps], dtype=mx.float32)[:, None]
     p_off = mx.array([not 0.0 < x < 1.0 for x in top_ps])[:, None]
 
     descending = -mx.sort(-probs, axis=-1)

@@ -6,7 +6,7 @@ from app.schemas.chat import ChatRequest
 def check_request(req: ChatRequest, settings: Settings) -> None:
     model_id = settings.model_id
     if req.model is not None and req.model != model_id:
-        raise ApiError(404, f"unknown model '{req.model}'", param="model", code="model_not_found")
+        raise ApiError(404, f"unknown model {req.model!r}", param="model", code="model_not_found")
     if req.n != 1:
         raise ApiError(400, "only n=1 is supported", param="n")
     if len(req.messages) > settings.max_messages:
