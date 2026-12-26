@@ -2,7 +2,7 @@
 PYTHON := .venv/bin/python
 PYTHON_BIN ?= python3.13
 
-.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check demo-load record-stats
+.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check join-pause demo-load record-stats
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -55,6 +55,9 @@ loadtest-compare: ## Compare saved load test results side by side
 
 prefix-check: ## Compare cold and warm time to first token with a long shared prompt
 	$(PYTHON) scripts/prefix_cache_check.py
+
+join-pause: ## Measure how long one user's stream stops while a second user joins
+	$(PYTHON) scripts/join_pause_check.py $(ARGS)
 
 demo-load: ## Send a short burst of chat requests to the running server so the Load page has something to show
 	cd frontend && npm run demo-load

@@ -525,6 +525,7 @@ def machine_info():
         "cpu": run_command("sysctl", "-n", "machdep.cpu.brand_string") or platform.machine(),
         "macos": run_command("sw_vers", "-productVersion"),
         "power": power[0] if power else None,
+        "load_average": [round(x, 2) for x in os.getloadavg()],
         **versions,
     }
 
