@@ -32,7 +32,7 @@ When Sasta is busy it answers 429 with `Retry-After: 2`; the gateway should trea
 
 ### What CI does
 
-CI is `.github/workflows/ci.yml`, on every push and pull request. It checks the code; it does not build an image or deploy anything.
+CI is `.github/workflows/ci.yml`, on pushes to `main` and on pull requests. It checks the code; it does not build an image or deploy anything.
 
 - `check`, on `macos-15` with a 30 minute timeout (MLX needs Apple silicon): Python 3.13, `ruff check backend scripts`, `ruff format --check backend scripts`, `pytest`, `pip-audit`.
 - `frontend`, on `ubuntu-latest`: Node 24, `npm ci && npm run build`, `npm test`, `npm audit --audit-level=high`, all in `frontend/`.
@@ -126,7 +126,7 @@ For a finding, I bump the dependency first. If I cannot, I would add the ID to a
 
 ## 5. Metrics endpoint
 
-`GET /metrics` returns Prometheus text from `backend/app/services/prometheus.py`. Every value is one the server already kept for `/v1/stats`; I added no timing to the GPU loop.
+`GET /metrics` returns Prometheus text from `backend/app/services/prometheus.py`. The values are the ones the server keeps for `/v1/stats`.
 
 | Name | Type | Labels | Tells you |
 |---|---|---|---|
@@ -141,6 +141,7 @@ For a finding, I bump the dependency first. If I cannot, I would add the ID to a
 | `sasta_queue_limit` | gauge | none | queue length at which 429 starts (`MAX_QUEUE`) |
 | `sasta_ttft_seconds` | histogram | `le` | time to first token (`_bucket`, `_sum`, `_count`) |
 | `sasta_inter_token_seconds` | histogram | `le` | gap between two tokens of one request, first tokens not counted |
+| `sasta_prefill_pass_seconds` | histogram | `le` | one pass that reads prompt tokens; the running requests wait for it |
 | `sasta_prompt_tokens_prefilled_total` | counter | none | prompt tokens of finished requests that went through the model |
 | `sasta_prompt_tokens_cached_total` | counter | none | prompt tokens of finished requests that the prefix cache supplied |
 | `sasta_prefix_cache_hits_total` | counter | none | prefix-cache lookups that found the prefix |
@@ -148,6 +149,7 @@ For a finding, I bump the dependency first. If I cannot, I would add the ID to a
 | `sasta_prefix_cache_entries` | gauge | none | prefixes in the cache now |
 | `sasta_prefix_cache_bytes` | gauge | none | memory the cache holds now |
 | `sasta_memory_bytes` | gauge | none | MLX active memory now |
+| `sasta_buffer_pool_bytes` | gauge | none | freed arrays MLX keeps for reuse, on top of the active memory; capped at 1 GB |
 
 The inter-token histogram is per token, not per decode step: the loop measures the gap between a request's tokens (it already did, for `/v1/stats` and the UI), and I record that. I do not time a decode step on its own. Prompt token counters are added when a request finishes, and cancelled or failed requests are not counted.
 
@@ -155,47 +157,52 @@ The inter-token histogram is per token, not per decode step: the loop measures t
 
 `/v1/stats` (also behind the secret) adds per-request `rows`, `total_tokens_per_sec`, `cache_memory_gb` and `hit_rate`. `/health` gives `status`, `model_loaded`, `model`, `active`, `waiting` and `error`, needs no secret, and never waits for the GPU thread, so a poll works during a batch.
 
-## 6. Prometheus
+## 6. Prometheus and Grafana
 
-The scrape job is `monitoring/prometheus.yml` and the alert rules are `monitoring/alerts.yml`. They scrape `127.0.0.1:8000/metrics` every 10 s. Prometheus is one more process on the same Mac as the GPU job, so I keep the interval at 10 s and do not run it during a benchmark I care about.
+With the server running and Docker open:
 
-If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta_token` (git ignores `monitoring/*_token`) and uncomment the `authorization:` block in the job. Prometheus then sends `Authorization: Bearer <secret>`, which the server accepts.
+    make monitoring-up      # Grafana on http://127.0.0.1:3005, Prometheus on http://127.0.0.1:9095
+    make monitoring-down    # stops both and keeps the stored metrics
 
-Alerts: `SastaDown` (scrape fails), `SastaModelNotLoaded` (`sasta_model_loaded == 0` for 3 min), `SastaRejectingRequests` (any 429 in 5 min), `SastaQueueFull` (`sasta_waiting_requests >= sasta_queue_limit`), `SastaActiveButNoTokens` (requests active, no token rate for 2 min) and `SastaMemoryHigh`. The memory threshold is `8e9` bytes in `alerts.yml`; change it to what the Mac can spare. I checked the files with `promtool check config` and `promtool check rules` from the `prom/prometheus` image.
+Both come from `monitoring/docker-compose.yml`, listen on `127.0.0.1` only, and use their own project name (`sasta-monitoring`) and ports, so they run next to my gateway's stack. The server itself stays outside Docker because it needs the Apple GPU; Prometheus reaches it at `host.docker.internal:8000` every 5 s. Grafana opens without a login and is read only. I stop both before a benchmark I care about.
 
-### Option A: the gateway's monitoring stack
+If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta_token` (git ignores `monitoring/*_token`) and uncomment the `authorization:` block in `monitoring/prometheus.yml`. Prometheus then sends `Authorization: Bearer <secret>`, which the server accepts.
 
-My gateway project (the `llm-gateway` repo) has `docker-compose.monitoring.yml` with Prometheus on `127.0.0.1:9090` and Grafana on `127.0.0.1:3001`. Its `monitoring/prometheus.yml` already has an optional `sasta` job for `host.docker.internal:8000`. To use my files there:
+The dashboard "Sasta Ollama" (`monitoring/grafana/dashboards/sasta.json`) has three rows of graphs under five numbers:
 
-| File from this repo | Where it goes in the gateway repo |
+| Row | Panels |
 |---|---|
-| `monitoring/grafana/dashboards/sasta.json` | `monitoring/grafana/dashboards/sasta.json` (Grafana loads that folder) |
-| `monitoring/alerts.yml` | its rules live in one `alerts.yml` that the compose file mounts, so copy the `sasta` group from my `alerts.yml` into the `groups:` list there (or mount mine as a second file and add it under `rule_files:`) |
-| the `sasta` job in `monitoring/prometheus.yml` | replace the gateway's `sasta` job; keep `host.docker.internal:8000` as the target. With a secret, add `authorization` with `credentials_file: /etc/prometheus/sasta_token` and mount the token file in the compose file |
+| How busy it is | tokens per second, batch and queue, finished requests per minute |
+| What a user feels | time to first token, pause between tokens, one prompt-reading pass |
+| Memory and cache | memory, prompt tokens per second, prefix cache hits |
 
-Then restart Prometheus and Grafana from the gateway folder. The dashboard has a data source picker and uses whichever Prometheus data source is selected, so it needs no uid.
+A quantile is read from histogram buckets, so it is an estimate, and one near the last bucket (60 s for the first token) means "at least that". The prefix cache graph is empty until a request with a system prompt arrives. `backend/tests/test_monitoring.py` checks that every metric name in the dashboard and the alerts is one the server exports.
 
-### Option B: Homebrew on the Mac
+Alerts (`monitoring/alerts.yml`, shown on the Alerts page of Prometheus, not sent anywhere): `SastaDown` (scrape fails), `SastaModelNotLoaded` (`sasta_model_loaded == 0` for 3 min), `SastaRejectingRequests` (any 429 in 5 min), `SastaQueueFull` (`sasta_waiting_requests >= sasta_queue_limit`), `SastaActiveButNoTokens` (requests active, no token rate for 2 min) and `SastaMemoryHigh` (8 GB; change it to what the Mac can spare).
 
-    brew install prometheus grafana
-    prometheus --config.file="monitoring/prometheus.yml"      http://localhost:9090
-    brew services start grafana                                http://localhost:3000
+## 7. Logs
 
-In Grafana add a Prometheus data source with URL `http://localhost:9090`, then Dashboards, New, Import, and upload `monitoring/grafana/dashboards/sasta.json`. Homebrew's Grafana uses port 3000 and the gateway stack uses 3001, so they do not collide, but both Prometheus instances want 9090: run only one.
+The server writes one JSON object per line to stdout. A chat request leaves three lines with the same `request_id`, which is also the `X-Request-Id` response header (send your own and it is used):
 
-With plain Docker instead, mount the folder (`-v "$PWD/monitoring:/etc/prometheus"`), change the target to `host.docker.internal:8000` and run `prom/prometheus`.
+| `msg` | Extra fields |
+|---|---|
+| `request queued` | `prompt_tokens`, `max_tokens`, `waiting` |
+| `request finished` | `finish_reason`, token counts, `queue_wait_ms`, `ttft_ms`, `tpot_ms`, `p95_itl_ms`, `total_ms`, `decode_tps` |
+| `request failed` (instead of finished) | `error`, `prompt_tokens`, `decode_tokens` |
+| `request` | `method`, `path`, `status`, `duration_ms` |
 
-## 7. Grafana
+A cancelled request is `request finished` with `finish_reason` `cancelled`. Prompts and answers are never logged. To follow one request:
 
-`monitoring/grafana/dashboards/sasta.json` is the dashboard "Sasta Ollama", refreshing every 10 s over the last 30 minutes. Panels: model loaded, active, waiting and memory at the top; tokens/sec; requests/sec by status; active vs waiting vs max batch and queue limit; time to first token p50 and p95; time between tokens p50 and p95; prefix-cache hit ratio; prefix-cache size (bytes and entries); prompt tokens prefilled vs skipped; rejections per minute; memory. The time-to-first-token histogram stops at 10 s, so a quantile near 10 s means "at least that". The built-in Load page in the UI shows the live batch without Grafana and is unchanged.
+    make start | tee /tmp/sasta.log
+    grep req_50a3b5ce0adf /tmp/sasta.log
 
 ## 8. What is not in the repo
 
 - No tunnel (section 3).
 - No `launchd` plist in the repo (section 2).
 - No Trivy step in CI and no `.trivyignore` (section 4).
-- No decode-step timing in `/metrics`, only the gap between a request's tokens. A per-step histogram would need a timer in the GPU loop, which I did not add.
-- No metric for prefix-cache evictions, queue wait time or request duration; the numbers are in `/v1/stats` or the per-request stats, not exported.
+- No decode-step timing in `/metrics`, only the gap between a request's tokens.
+- No metric for prefix-cache evictions, queue wait time or request duration; the last two are in the logs.
 - I have not left Prometheus and Grafana running for days, so no claim about their cost on this Mac.
 - No log file or rotation; stdout only.
 - No soak test (REQUIREMENTS.md N5), so no claim about memory growth over days.

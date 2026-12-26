@@ -1,0 +1,31 @@
+# Prometheus and Grafana for the server on this Mac: make monitoring-up, make monitoring-down.
+# Both listen on 127.0.0.1 only.
+name: sasta-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - .:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9095:9090"]
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      # anyone who can open 127.0.0.1 on this Mac may look, nobody can edit, so there is no password
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/sasta.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3005:3000"]
+    mem_limit: 256m
+    depends_on: [prometheus]
+
+volumes:
+  prometheus-data:

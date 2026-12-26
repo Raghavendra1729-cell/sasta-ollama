@@ -96,6 +96,12 @@ def render_metrics(
         "Gap between two consecutive tokens of one request.",
         stats["itl_histogram"],
     )
+    _histogram(
+        lines,
+        "sasta_prefill_pass_seconds",
+        "One pass that reads prompt tokens; running requests wait for it.",
+        stats["prefill_pass_histogram"],
+    )
     _metric(
         lines,
         "sasta_prompt_tokens_prefilled_total",
@@ -111,6 +117,13 @@ def render_metrics(
         totals["prompt_tokens_cached"],
     )
     _metric(lines, "sasta_memory_bytes", "gauge", "MLX active memory now.", stats["memory_bytes"])
+    _metric(
+        lines,
+        "sasta_buffer_pool_bytes",
+        "gauge",
+        "Freed arrays MLX keeps for reuse now, on top of the active memory.",
+        stats["buffer_pool_bytes"],
+    )
     if prefix_cache is not None:
         _metric(
             lines,

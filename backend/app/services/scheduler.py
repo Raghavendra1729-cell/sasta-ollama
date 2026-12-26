@@ -130,7 +130,19 @@ class BatchScheduler:
             )
             self.metrics.record_request()
             self._waiting.append(request)
+            waiting = len(self._waiting)
             self._cond.notify_all()
+        logger.info(
+            "request queued",
+            extra={
+                "fields": {
+                    "request_id": request.id,
+                    "prompt_tokens": len(request.prompt_ids),
+                    "max_tokens": request.params.max_tokens,
+                    "waiting": waiting,
+                }
+            },
+        )
 
     def shutdown(self) -> None:
         with self._cond:
@@ -188,10 +200,12 @@ class BatchScheduler:
                 "total_tokens_per_sec": measured["total_tokens_per_sec"],
                 "memory_bytes": memory_bytes,
                 "memory_gb": round(memory_bytes / 1e9, 2),
+                "buffer_pool_bytes": cache_bytes,
                 "cache_memory_gb": round(cache_bytes / 1e9, 2),
                 "totals": measured["totals"],
                 "ttft_histogram": measured["ttft_histogram"],
                 "itl_histogram": measured["itl_histogram"],
+                "prefill_pass_histogram": measured["prefill_pass_histogram"],
                 "avg_ttft_ms": measured["avg_ttft_ms"],
                 "avg_decode_tps": measured["avg_decode_tps"],
             }
@@ -214,7 +228,9 @@ class BatchScheduler:
         self._admit()
         if self._prefilling:
             self._emit_inflight_before_prefill()
-        self._prefill_turn()
+            started = time.perf_counter()
+            self._prefill_turn()
+            self.metrics.record_prefill_pass(time.perf_counter() - started)
         self._decode_turn()
 
     def _drop_cancelled_waiting(self) -> None:
@@ -289,8 +305,6 @@ class BatchScheduler:
         return [self._waiting.popleft() for _ in range(count)]
 
     def _prefill_turn(self) -> None:
-        if not self._prefilling:
-            return
         if len(self._prefilling) > 1:
             self._prefill_group()
             return
@@ -510,6 +524,10 @@ class BatchScheduler:
         request.finished = True
         stats = self._stats_for(request)
         self.metrics.record_finish(reason, request.generated, stats)
+        logger.info(
+            "request finished",
+            extra={"fields": {"request_id": request.id, "finish_reason": reason, **stats}},
+        )
         self._emit(request, DoneEvent(reason, len(request.prompt_ids), request.generated, stats))
 
     def _stats_for(self, request: GenRequest) -> dict[str, Any]:
@@ -534,6 +552,17 @@ class BatchScheduler:
             return
         request.finished = True
         self.metrics.record_error()
+        logger.error(
+            "request failed",
+            extra={
+                "fields": {
+                    "request_id": request.id,
+                    "error": code,
+                    "prompt_tokens": len(request.prompt_ids),
+                    "decode_tokens": request.generated,
+                }
+            },
+        )
         self._emit(request, ErrorEvent(message, code))
 
     def _fail_prefill(self, request: GenRequest, exc: Exception) -> None:

@@ -2,11 +2,33 @@ import bisect
 import threading
 import time
 from collections import deque
+from itertools import accumulate
 from typing import Any
 
-TTFT_BUCKETS_S = (0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+TTFT_BUCKETS_S = (0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0)
 ITL_BUCKETS_S = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5)
+PREFILL_BUCKETS_S = (0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0)
 TOKEN_WINDOW_S = 2.0
+
+
+class Histogram:
+    def __init__(self, bounds_s: tuple[float, ...]) -> None:
+        self.bounds_s = bounds_s
+        self.counts = [0] * (len(bounds_s) + 1)
+        self.sum_s = 0.0
+
+    def observe(self, seconds: float) -> None:
+        self.counts[bisect.bisect_left(self.bounds_s, seconds)] += 1
+        self.sum_s += seconds
+
+    def snapshot(self) -> dict[str, Any]:
+        *cumulative, total = accumulate(self.counts)
+        return {
+            "le": list(self.bounds_s),
+            "cumulative_counts": cumulative,
+            "count": total,
+            "sum_s": self.sum_s,
+        }
 
 
 class SchedulerMetrics:
@@ -26,10 +48,9 @@ class SchedulerMetrics:
             "prompt_tokens_prefilled": 0,
             "prompt_tokens_cached": 0,
         }
-        self.itl_bucket_counts = [0] * (len(ITL_BUCKETS_S) + 1)
-        self.itl_sum_s = 0.0
-        self.ttft_bucket_counts = [0] * (len(TTFT_BUCKETS_S) + 1)
-        self.ttft_sum_s = 0.0
+        self.ttft = Histogram(TTFT_BUCKETS_S)
+        self.itl = Histogram(ITL_BUCKETS_S)
+        self.prefill_pass = Histogram(PREFILL_BUCKETS_S)
         self.recent_ttft_ms: deque[float] = deque(maxlen=50)
         self.recent_decode_tps: deque[float] = deque(maxlen=50)
 
@@ -45,15 +66,17 @@ class SchedulerMetrics:
         with self._lock:
             self.totals["errors"] += 1
 
+    def record_prefill_pass(self, seconds: float) -> None:
+        with self._lock:
+            self.prefill_pass.observe(seconds)
+
     def record_token(self, itl_ms: float = 0.0) -> None:
         """itl_ms is the gap since the request's previous token, already measured; 0 for the
         first token, which is not counted in the histogram."""
         now = time.monotonic()
         with self._lock:
             if itl_ms > 0:
-                itl_s = itl_ms / 1000.0
-                self.itl_bucket_counts[bisect.bisect_left(ITL_BUCKETS_S, itl_s)] += 1
-                self.itl_sum_s += itl_s
+                self.itl.observe(itl_ms / 1000.0)
             self._drop_old_token_times(now)
             self.token_times.append(now)
             self.totals["tokens_generated"] += 1
@@ -69,9 +92,7 @@ class SchedulerMetrics:
             self.totals["prompt_tokens_prefilled"] += max(stats["prompt_tokens"] - cached, 0)
             if not generated:
                 return
-            ttft_s = stats["ttft_ms"] / 1000.0
-            self.ttft_bucket_counts[bisect.bisect_left(TTFT_BUCKETS_S, ttft_s)] += 1
-            self.ttft_sum_s += ttft_s
+            self.ttft.observe(stats["ttft_ms"] / 1000.0)
             self.recent_ttft_ms.append(stats["ttft_ms"])
             if stats["decode_tps"] > 0:
                 self.recent_decode_tps.append(stats["decode_tps"])
@@ -84,31 +105,14 @@ class SchedulerMetrics:
         with self._lock:
             self._drop_old_token_times(now)
             window = min(TOKEN_WINDOW_S, max(now - self.started_at, 1e-3))
-            running, bucket_counts = 0, []
-            for count in self.ttft_bucket_counts[:-1]:
-                running += count
-                bucket_counts.append(running)
-            itl_running, itl_counts = 0, []
-            for count in self.itl_bucket_counts[:-1]:
-                itl_running += count
-                itl_counts.append(itl_running)
             ttft = list(self.recent_ttft_ms)
             tps = list(self.recent_decode_tps)
             return {
                 "total_tokens_per_sec": round(len(self.token_times) / window, 1),
                 "totals": dict(self.totals),
-                "ttft_histogram": {
-                    "le": list(TTFT_BUCKETS_S),
-                    "cumulative_counts": bucket_counts,
-                    "count": running + self.ttft_bucket_counts[-1],
-                    "sum_s": self.ttft_sum_s,
-                },
-                "itl_histogram": {
-                    "le": list(ITL_BUCKETS_S),
-                    "cumulative_counts": itl_counts,
-                    "count": itl_running + self.itl_bucket_counts[-1],
-                    "sum_s": self.itl_sum_s,
-                },
+                "ttft_histogram": self.ttft.snapshot(),
+                "itl_histogram": self.itl.snapshot(),
+                "prefill_pass_histogram": self.prefill_pass.snapshot(),
                 "avg_ttft_ms": round(sum(ttft) / len(ttft), 1) if ttft else 0.0,
                 "avg_decode_tps": round(sum(tps) / len(tps), 1) if tps else 0.0,
             }
