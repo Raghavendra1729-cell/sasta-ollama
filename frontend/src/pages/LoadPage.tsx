@@ -59,13 +59,12 @@ export const LoadPage = memo(function LoadPage({ snapshot, status, history, samp
                 <span className="label" id="users-label">
                   Users
                 </span>
-                <div className="segmented" role="radiogroup" aria-labelledby="users-label">
+                <div className="segmented" role="group" aria-labelledby="users-label">
                   {USER_CHOICES.map((n) => (
                     <button
                       key={n}
                       type="button"
-                      role="radio"
-                      aria-checked={users === n}
+                      aria-pressed={users === n}
                       className={`seg ${users === n ? 'is-active' : ''}`}
                       disabled={progress.running}
                       onClick={() => setUsers(n)}

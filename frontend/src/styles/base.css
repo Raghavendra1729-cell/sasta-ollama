@@ -97,7 +97,7 @@ textarea {
 /* Controls */
 .btn {
   padding: 7px 14px;
-  border: 1px solid var(--n-300);
+  border: 1px solid var(--n-500);
   border-radius: var(--r-control);
   background: var(--n-50);
   cursor: pointer;
@@ -151,7 +151,7 @@ textarea {
 .input {
   width: 100%;
   padding: 6px 9px;
-  border: 1px solid var(--n-300);
+  border: 1px solid var(--n-500);
   border-radius: var(--r-control);
   background: var(--n-0);
 }
@@ -225,7 +225,7 @@ textarea {
 
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--n-300);
+  border: 1px solid var(--n-500);
   border-radius: var(--r-control);
   overflow: hidden;
 }

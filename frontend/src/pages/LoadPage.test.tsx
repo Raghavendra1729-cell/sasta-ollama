@@ -107,3 +107,14 @@ describe('LoadPage recorded run', () => {
     expect(document.querySelectorAll('.queue-sq[data-full="true"]')).toHaveLength(8);
   });
 });
+
+describe('LoadPage user count', () => {
+  it('marks the chosen number of users as the pressed button', () => {
+    render(page([]));
+    const four = screen.getByRole('button', { name: '4' });
+    expect(four.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(four);
+    expect(four.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: '2' }).getAttribute('aria-pressed')).toBe('false');
+  });
+});
