@@ -57,3 +57,11 @@ Real problems I hit while building, what I saw, what caused it, and the fix.
 **Cause.** The solo run's top two logits at that step were 0.0156 apart, one float16 step at that size. Joining a batch adds left padding, which changes the order of additions in attention, so the result can round either way. I checked the code from before the change by joining after 21 and 22 tokens instead of 20: it flipped there too. The test had passed only because the join landed on a step where the rounding happened to agree.
 
 **Fix.** The test allows a difference only when the batch picked the solo run's runner-up and the gap was at most 0.05, and prints where it happened (DECISIONS.md D11). Every other difference still fails.
+
+## Freed memory grew to 9 GB in a burst of long prompts
+
+**Seen.** With 8 prompts of about 2,300 tokens at once, the running answers stopped for 1.6 and 2.7 s in two runs, and longer in some earlier ones. `cache_memory_gb` in `/v1/stats` went up to 9.0 and 9.6 GB on a 16 GB Mac, next to about 3 GB of active memory, and it stayed there after the burst.
+
+**Cause.** MLX keeps freed arrays so it can reuse them. While a prompt is read the KV arrays grow in steps, so each freed array has a size the next step cannot use, and the pool only gets bigger. I cleared it every 256 decode steps, which does not help while prompts are being read. I think a pool this big also explains the longest stops I saw earlier, because the Mac may start to swap, but I did not prove that.
+
+**Fix.** MLX's own limit for the pool, `mx.set_cache_limit`, set to 1 GB when the model loads, instead of my clearing. The peak in the same burst is now 1.1 GB. I first tried 256 MB, but a single long prompt then took 6.9 to 8.7 s to its first token, against 6.7 to 7.2 s before; with 1 GB it took 6.8 s. That is 2 to 4 requests each, not a careful benchmark. The stops themselves got shorter because of a second change, smaller prompt chunks while others are writing (DECISIONS.md D2). Numbers for both are in TESTING.md.

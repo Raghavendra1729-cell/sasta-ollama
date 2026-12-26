@@ -1,0 +1,9 @@
+Peak cache_memory_gb from /v1/stats during each long-burst run in this folder, in run order
+after
+peak cache_memory_gb while running 1.08
+before
+peak cache_memory_gb while running 9.61
+before
+peak cache_memory_gb while running 8.99
+after
+peak cache_memory_gb while running 1.07

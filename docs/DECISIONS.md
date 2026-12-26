@@ -27,7 +27,7 @@ What I used each tool for here.
 
 **Alternative.** One request per turn, which was the first version: a burst of 8 short prompts became 8 single-row passes, each followed by a decode step, and time to first token grew in a staircase. Putting prefill tokens and decode tokens in the same forward pass under one budget, as vLLM does: it needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do, so it would mean writing my own attention. Batching long prompts together: a long prompt is already compute-bound, so a second one in the same pass makes the first caller wait for both and gains little.
 
-**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. `make join-pause` measures both sides of the trade, and TESTING.md has the numbers for 512 against 128.
+**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. TESTING.md section 4 has the numbers for 512 against 128, and `make join-pause` measures one join on its own.
 
 ## D3. Prefill never computes the output head
 
@@ -57,7 +57,7 @@ What I used each tool for here.
 
 ## D7. Limits: wait for a slot, 429 for a full queue
 
-**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GB (INCIDENTS.md, "Long bursts froze for seconds"). `/v1/stats` shows both active and cache memory.
+**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GB (INCIDENTS.md, "Freed memory grew to 9 GB in a burst of long prompts"). `/v1/stats` shows both active and cache memory.
 
 **Alternative.** The earlier memory check, which paused admission above a `MEMORY_LIMIT_GB`: with the default limit and these sizes it could never fire, and it ignored the buffer cache and other processes, so it looked like protection without being any.
 
