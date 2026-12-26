@@ -2,11 +2,19 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A branch with an open pull request used to run twice, and the extra macOS jobs waited for a
+# runner until GitHub gave up on them.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
-    # MLX needs Apple Silicon. A pinned image gets a runner sooner than macos-latest did.
+    # The server is for Apple Silicon, so the tests run there. A pinned image gets a runner
+    # sooner than macos-latest did.
     runs-on: macos-15
     timeout-minutes: 30
     steps:
