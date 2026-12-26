@@ -18,6 +18,10 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
   const refName = c.reference ? referenceName(c.reference.label) : null;
   const users = c.on.levels.map((l) => l.users).filter((u) => c.off.levels.some((o) => o.users === u));
   const at = (s: typeof c.on | null, u: number) => s?.levels.find((l) => l.users === u);
+  const ttftAt = (s: typeof c.on | null, u: number) => {
+    const level = at(s, u);
+    return level ? formatTtft(level.ttftP50Ms) : '-';
+  };
   const max = Math.max(
     0,
     ...users.flatMap((u) => [at(c.on, u), at(c.off, u), at(c.reference, u)].map((l) => l?.totalTokS ?? 0))
@@ -44,6 +48,7 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
         Measured on this Mac
         {machine && <span className="measured-machine">{machine}</span>}
       </h2>
+      {sentence && <p className="measured-sentence">{sentence}</p>}
 
       <ul className="measured-legend" aria-label="Legend">
         <li><span className="measured-swatch measured-bar-on" />Batching on</li>
@@ -70,47 +75,43 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
             <th scope="col">Users</th>
             <th scope="col">Batching on</th>
             <th scope="col">Batching off</th>
+            {refName && <th scope="col">{refName}</th>}
           </tr>
         </thead>
         <tbody>
           {users.map((u) => (
             <tr key={u}>
               <th scope="row">{u}</th>
-              <td>{formatTtft(at(c.on, u)!.ttftP50Ms)}</td>
-              <td>{formatTtft(at(c.off, u)!.ttftP50Ms)}</td>
+              <td>{ttftAt(c.on, u)}</td>
+              <td>{ttftAt(c.off, u)}</td>
+              {refName && <td>{ttftAt(c.reference, u)}</td>}
             </tr>
           ))}
         </tbody>
       </table>
 
-      {sentence && <p className="measured-sentence">{sentence}</p>}
-
       <p className="measured-foot">
         Measured {day(newest)}
-        {c.on.maxTokens !== null && c.on.maxTokens === c.off.maxTokens && `, ${int(c.on.maxTokens)} max tokens per request`}. Results come from these files:
+        {c.on.maxTokens !== null && c.on.maxTokens === c.off.maxTokens && `, ${int(c.on.maxTokens)} max tokens per request`}.
       </p>
-      <ul className="measured-files">
-        {used.map((s) => (
-          <li key={s.file}>
-            <code>{s.file}</code>
-          </li>
-        ))}
-      </ul>
-      {c.others.length > 0 && (
-        <details className="measured-others">
-          <summary>Other runs</summary>
-          <ul className="measured-files">
-            {c.others.map((s) => (
-              <li key={s.file}>
-                <code>{s.file}</code>
-                <span className="measured-levels">
-                  {s.levels.map((l) => `${l.users} ${l.users === 1 ? 'user' : 'users'}: ${one(l.totalTokS)} tok/s`).join(', ')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <details className="measured-others">
+        <summary>Result files</summary>
+        <ul className="measured-files">
+          {used.map((s) => (
+            <li key={s.file}>
+              <code>{s.file}</code>
+            </li>
+          ))}
+          {c.others.map((s) => (
+            <li key={s.file}>
+              <code>{s.file}</code>
+              <span className="measured-levels">
+                {s.levels.map((l) => `${l.users} ${l.users === 1 ? 'user' : 'users'}: ${one(l.totalTokS)} tok/s`).join(', ')}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }

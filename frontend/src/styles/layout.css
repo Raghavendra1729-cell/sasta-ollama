@@ -30,15 +30,18 @@
   align-items: center;
   gap: 16px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .brand-name {
+  white-space: nowrap;
   font-size: var(--t-lg);
   line-height: var(--lh-lg);
   font-weight: 600;
 }
 
 .brand-model {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -55,10 +58,12 @@
 }
 
 .brand-status {
+  white-space: nowrap;
   color: var(--n-600);
 }
 
 .dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -157,6 +162,7 @@
 
 .pane-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;

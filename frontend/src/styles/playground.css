@@ -47,7 +47,7 @@
 }
 
 .prose {
-  max-height: 260px;
+  max-height: 420px;
   overflow: auto;
   font-size: var(--t-prose);
   line-height: var(--lh-prose);

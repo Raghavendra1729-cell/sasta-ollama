@@ -42,9 +42,9 @@
 
 .test-head {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
   padding: 12px 16px;
 }
 
@@ -114,12 +114,6 @@
 .check-bad .check-mark {
   background: var(--refused-soft);
   color: var(--refused);
-}
-
-.facts {
-  font-size: var(--t-sm);
-  line-height: var(--lh-sm);
-  color: var(--n-700);
 }
 
 .quotes {

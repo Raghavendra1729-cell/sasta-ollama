@@ -140,7 +140,7 @@ describe('LaneTimeline labels', () => {
   });
 
   it('states the slow interval when polling slowly', () => {
-    render(view([[0, stats([])]], 1000));
+    render(view([[0, stats([['a', 5]])]], 1000));
     screen.getByText('Sampled every 1 s, so start and end times are within a second.');
   });
 

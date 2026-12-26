@@ -84,14 +84,11 @@
 }
 
 .timeline {
+  min-width: 0;
   padding: 16px;
   background: var(--n-50);
   border: 1px solid var(--n-200);
   border-radius: var(--r-panel);
-}
-
-.timeline {
-  min-width: 0;
 }
 
 .timeline-plot {
@@ -232,13 +229,6 @@
   color: var(--refused);
 }
 
-.timeline-note {
-  margin: 8px 0 0;
-  font-size: var(--t-xs);
-  line-height: var(--lh-xs);
-  color: var(--n-600);
-}
-
 .load-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -252,7 +242,8 @@
   }
 }
 
-.runner {
+.runner,
+.recorded {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -324,12 +315,6 @@
   gap: 16px;
 }
 
-.recorded h3 {
-  margin: 0 0 8px;
-  font-size: var(--t-md);
-  line-height: var(--lh-md);
-  font-weight: 600;
-}
 
 .recorded-row {
   display: flex;

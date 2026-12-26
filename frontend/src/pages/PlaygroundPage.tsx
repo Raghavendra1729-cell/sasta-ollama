@@ -15,7 +15,7 @@ const INITIAL: Sampling = {
   temperature: 0.7,
   top_k: 40,
   top_p: 0.9,
-  max_tokens: 128,
+  max_tokens: 256,
   use_prefix_cache: true,
 };
 
@@ -30,7 +30,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
   const [copied, setCopied] = useState(false);
   const [alternatives, setAlternatives] = useState(true);
   const [runHadAlternatives, setRunHadAlternatives] = useState(true);
-  const copyTimer = useRef<number>();
+  const copyTimer = useRef<number | undefined>(undefined);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
   const output = useMemo(() => run.steps.map((s) => s.text).join(''), [run.steps]);
@@ -81,56 +81,10 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
     onChange: (v: number) => setConfig({ ...config, [key]: v }),
   });
 
-
   return (
     <div className="split">
       <section className="split-main" aria-label="Prompt and output">
         <div className="composer">
-          <div className="system-row">
-            <button
-              type="button"
-              className="link-btn"
-              aria-expanded={showSystem}
-              aria-controls="pg-system"
-              onClick={() => setShowSystem((v) => !v)}
-            >
-              System prompt{' '}
-              <span className="muted num">{system.trim() ? `about ${int(approxTokens(system))} tokens` : 'none'}</span>
-            </button>
-            <label htmlFor="pg-preset" className="sr-only">
-              System prompt preset
-            </label>
-            <select
-              id="pg-preset"
-              className="input"
-              value={presetId}
-              disabled={run.running}
-              onChange={(e) => {
-                const hit = PLAYGROUND_SYSTEM_PRESETS.find((p) => p.id === e.target.value);
-                if (hit) setSystem(hit.content);
-              }}
-            >
-              {PLAYGROUND_SYSTEM_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-              {presetId === 'custom' && <option value="custom">Custom</option>}
-            </select>
-          </div>
-
-          {showSystem && (
-            <textarea
-              id="pg-system"
-              className="input area"
-              rows={4}
-              aria-label="System prompt text"
-              value={system}
-              disabled={run.running}
-              onChange={(e) => setSystem(e.target.value)}
-            />
-          )}
-
           <label htmlFor="pg-prompt" className="label">
             Prompt
           </label>
@@ -151,38 +105,6 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
             }}
           />
 
-          <div className="fields" aria-label="Sampling settings">
-            <NumberField id="pg-temp" label="Temperature" min={0} max={2} step={0.1} tip="0 always takes the most likely token. Higher values pick less likely tokens more often." {...field('temperature')} />
-            <NumberField id="pg-topk" label="Top-K" min={0} max={200} tip="Only the K most likely tokens can be picked." {...field('top_k')} />
-            <NumberField id="pg-topp" label="Top-P" min={0.05} max={1} step={0.05} tip="Only the smallest set of tokens whose probabilities add up to P can be picked." {...field('top_p')} />
-            <NumberField id="pg-max" label="Max tokens" min={16} max={512} step={16} {...field('max_tokens')} />
-            <div className="check">
-              <input
-                id="pg-cache"
-                type="checkbox"
-                checked={config.use_prefix_cache}
-                disabled={run.running}
-                onChange={(e) => setConfig({ ...config, use_prefix_cache: e.target.checked })}
-              />
-              <label htmlFor="pg-cache">Prefix cache</label>
-              <InfoTip label="Prefix cache" text="Reuses the stored work for a prompt start the server has already seen, so the first token arrives sooner." />
-            </div>
-            <div className="check">
-              <input
-                id="pg-alts"
-                type="checkbox"
-                checked={alternatives}
-                disabled={run.running}
-                onChange={(e) => setAlternatives(e.target.checked)}
-              />
-              <label htmlFor="pg-alts">Show alternatives</label>
-              <InfoTip
-                label="Show alternatives"
-                text="Asks the server for the top 5 candidates at each step. This puts the request on a slower path, so turn it off when measuring speed."
-              />
-            </div>
-          </div>
-
           <div className="actions">
             <button type="button" className="btn btn-primary" onClick={generate} disabled={!ready || run.running || !prompt.trim() || retryIn > 0}>
               {retryIn > 0 ? `Retry in ${retryIn}` : run.running ? 'Generating' : 'Generate'}
@@ -197,6 +119,90 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
             </button>
             {!ready && <span className="note-warn">Waiting for the model to be ready.</span>}
           </div>
+
+          <details className="settings">
+            <summary>
+              Settings{' '}
+              <span className="muted num">
+                temperature {config.temperature}, up to {int(config.max_tokens)} tokens, {system.trim() ? 'with' : 'no'} system prompt
+              </span>
+            </summary>
+            <div className="fields" aria-label="Sampling settings">
+              <NumberField id="pg-temp" label="Temperature" min={0} max={2} step={0.1} tip="0 always takes the most likely token. Higher values pick less likely tokens more often." {...field('temperature')} />
+              <NumberField id="pg-topk" label="Top-K" min={0} max={200} tip="Only the K most likely tokens can be picked." {...field('top_k')} />
+              <NumberField id="pg-topp" label="Top-P" min={0.05} max={1} step={0.05} tip="Only the smallest set of tokens whose probabilities add up to P can be picked." {...field('top_p')} />
+              <NumberField id="pg-max" label="Max tokens" min={16} max={512} step={16} {...field('max_tokens')} />
+              <div className="check">
+                <input
+                  id="pg-cache"
+                  type="checkbox"
+                  checked={config.use_prefix_cache}
+                  disabled={run.running}
+                  onChange={(e) => setConfig({ ...config, use_prefix_cache: e.target.checked })}
+                />
+                <label htmlFor="pg-cache">Prefix cache</label>
+                <InfoTip label="Prefix cache" text="Reuses the stored work for a prompt start the server has already seen, so the first token arrives sooner." />
+              </div>
+              <div className="check">
+                <input
+                  id="pg-alts"
+                  type="checkbox"
+                  checked={alternatives}
+                  disabled={run.running}
+                  onChange={(e) => setAlternatives(e.target.checked)}
+                />
+                <label htmlFor="pg-alts">Show alternatives</label>
+                <InfoTip
+                  label="Show alternatives"
+                  text="Asks the server for the top 5 candidates at each step. This puts the request on a slower path, so turn it off when measuring speed."
+                />
+              </div>
+            </div>
+            <div className="system-row">
+              <button
+                type="button"
+                className="link-btn"
+                aria-expanded={showSystem}
+                aria-controls="pg-system"
+                onClick={() => setShowSystem((v) => !v)}
+              >
+                System prompt{' '}
+                <span className="muted num">{system.trim() ? `about ${int(approxTokens(system))} tokens` : 'none'}</span>
+              </button>
+              <label htmlFor="pg-preset" className="sr-only">
+                System prompt preset
+              </label>
+              <select
+                id="pg-preset"
+                className="input"
+                value={presetId}
+                disabled={run.running}
+                onChange={(e) => {
+                  const hit = PLAYGROUND_SYSTEM_PRESETS.find((p) => p.id === e.target.value);
+                  if (hit) setSystem(hit.content);
+                }}
+              >
+                {PLAYGROUND_SYSTEM_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+                {presetId === 'custom' && <option value="custom">Custom</option>}
+              </select>
+            </div>
+
+            {showSystem && (
+              <textarea
+                id="pg-system"
+                className="input area"
+                rows={4}
+                aria-label="System prompt text"
+                value={system}
+                disabled={run.running}
+                onChange={(e) => setSystem(e.target.value)}
+              />
+            )}
+          </details>
 
           {run.error && (
             <div className="run-error" role="alert">
@@ -216,17 +222,20 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
           </div>
           {fresh ? (
             <div className="empty-state">
-              <p>Ask something to see each word the model chose and the four it passed over.</p>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setPrompt(QUICK_PROMPTS[0]);
-                  promptRef.current?.focus();
-                }}
-              >
-                Use an example
-              </button>
+              <p>Ask something to see each word the model chose and the four it passed over. Or start from an example:</p>
+              {QUICK_PROMPTS.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setPrompt(example);
+                    promptRef.current?.focus();
+                  }}
+                >
+                  {example}
+                </button>
+              ))}
             </div>
           ) : (
             <TokenProse steps={run.steps} selected={selected} onSelect={pick} follow={follow && run.running} />
@@ -249,7 +258,9 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
             Follow
           </label>
         </div>
-        {!runHadAlternatives && run.steps.length > 0 ? (
+        {fresh ? (
+          <p className="empty">Each step shows the five most likely next tokens, with the chosen one in blue, and how long the step took.</p>
+        ) : !runHadAlternatives && run.steps.length > 0 ? (
           <p className="empty">Alternatives are off for this answer.</p>
         ) : runHadAlternatives && !run.running && run.steps.length > 0 && !run.steps.some((s) => s.top5.length > 0) ? (
           <p className="empty">The server sent no alternatives for this answer.</p>

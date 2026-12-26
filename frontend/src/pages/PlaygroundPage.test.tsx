@@ -47,7 +47,8 @@ describe('PlaygroundPage', () => {
   it('shows the empty state before the first run', () => {
     render(<PlaygroundPage ready />);
     expect(screen.getByText(/Ask something to see each word/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Use an example' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Why is a hash map lookup fast?' }));
+    expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('Why is a hash map lookup fast?');
   });
 
   it('renders one button per token, selects on click, and sends debug', async () => {

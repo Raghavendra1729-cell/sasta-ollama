@@ -63,6 +63,7 @@ export function LiveBoard({ snapshot, history, recorded, comparison, onBackToLiv
               <span className="muted">First token, recent: </span>
               <span className="num">{ttft ? ttftLabel(ttft.medianLe, stats.ttft_histogram.le) : '-'}</span>
             </span>
+            {memoryGb !== null && <span className="num">{two(memoryGb)} GB memory</span>}
             <span className={stats.batching === 'on' ? 'pill pill-ok' : 'pill'}>Batching {stats.batching}</span>
           </div>
           {stats.batching === 'off' && <p className="headline-note">Batching is off: one request at a time.</p>}
@@ -79,7 +80,6 @@ export function LiveBoard({ snapshot, history, recorded, comparison, onBackToLiv
         ) : (
           <p className="empty">Slots appear when the model is ready.</p>
         )}
-        {memoryGb !== null && <p className="timeline-note">Server memory in use: {two(memoryGb)} GB.</p>}
       </section>
     </>
   );

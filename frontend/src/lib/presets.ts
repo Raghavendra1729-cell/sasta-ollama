@@ -77,9 +77,9 @@ export const PLAYGROUND_SYSTEM_PRESETS: SystemPromptPreset[] = [
 ];
 
 export const QUICK_PROMPTS: string[] = [
-  'Explain how a bread maker knows when to bake, in two sentences.',
-  'Why does bread rise? Answer in two sentences.',
-  'Name three kitchen tools and what each is for.',
+  'Why is a hash map lookup fast?',
+  'Write a haiku about monsoon rain.',
+  'Name three uses of a stack.',
 ];
 
 export const CACHE_BENCHMARK_PROMPTS: Record<'450' | '900' | '1300', { label: string; content: string }> = {

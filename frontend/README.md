@@ -9,13 +9,13 @@ React + TypeScript + Vite, no libraries beyond React and the Geist fonts. `make 
 
 ## Pages
 
-- **Playground.** Send one prompt and read the answer word by word. Click a word to see the five tokens the model considered at that step. "Show alternatives" turns on `debug`, which puts the request on a slower path on the server, so I leave it off when I care about speed.
-- **Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. Requests joining a running batch show up as new segments starting while others are mid-bar. The page polls `/v1/stats` four times a second while it is open (once a second with reduced motion, and not at all while the browser tab is hidden), and builds the lanes from those snapshots, so start and end times are only as exact as the poll. Next to it, "Measured on this Mac" shows the load test results.
+- **Playground.** Send one prompt and read the answer word by word. The sampling settings and the system prompt are folded under the prompt. Click a word to see the five tokens the model considered at that step. "Show alternatives" turns on `debug`, which puts the request on a slower path on the server, so I leave it off when I care about speed.
+- **Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. Requests joining a running batch show up as new segments starting while others are mid-bar. The page polls `/v1/stats` four times a second while it is open (once a second with reduced motion, and not at all while the browser tab is hidden), and builds the lanes from those snapshots, so start and end times are only as exact as the poll. Next to it, "Measured on this Mac" shows the load test results, and the full list of files is folded under them.
 - **Checks.** Small live checks that call the real server (bounds, sampling, prefix cache, latency, multi-turn, resilience).
 
 ## Where the numbers come from
 
-The live numbers come from `/v1/stats`. The measured numbers are read from every `bench/results/*.json` file that has load test levels, at build time, by a small Vite plugin (`vite.config.ts`, `src/lib/benchSummary.ts`). Nothing is typed in by hand, so after a new load test I rebuild the UI and the panel follows. It pairs batching on and off from the newest scenario that has both (today `distinct`), puts `mlx_lm.server` from the same scenario next to them, and lists the other files under "Other runs".
+The live numbers come from `/v1/stats`. The measured numbers are read from every `bench/results/*.json` file that has load test levels, at build time, by a small Vite plugin (`vite.config.ts`, `src/lib/benchSummary.ts`). Nothing is typed in by hand, so after a new load test I rebuild the UI and the panel follows. It pairs batching on and off from the newest scenario that has both (today `distinct`), puts `mlx_lm.server` from the same scenario next to them, and lists the files under "Result files".
 
 ## Recorded runs
 

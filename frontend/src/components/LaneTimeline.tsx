@@ -192,7 +192,9 @@ function Chart({ timeline, now, windowMs, sampleMs }: LaneTimelineProps) {
         </svg>
       </div>
       <p className="timeline-idle">
-        {drawn.every((d) => d.segs.length === 0) && 'Waiting for requests. Start a run below or send load from a terminal.'}
+        {drawn.every((d) => d.segs.length === 0)
+          ? 'Waiting for requests. Start a run below or send load from a terminal.'
+          : sampleNote(sampleMs)}
       </p>
 
       <div className="queue">
@@ -208,7 +210,6 @@ function Chart({ timeline, now, windowMs, sampleMs }: LaneTimelineProps) {
         <li><span className="tl-swatch tl-prefill" />Reading the prompt</li>
         <li><span className="tl-swatch tl-decode" />Writing tokens</li>
       </ul>
-      <p className="timeline-note">{sampleNote(sampleMs)}</p>
       <p className="sr-only" aria-live="polite">{said}</p>
     </div>
   );

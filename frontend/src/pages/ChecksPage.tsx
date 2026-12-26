@@ -51,11 +51,11 @@ export const ChecksPage = memo(function ChecksPage({ ready }: { ready: boolean }
       <div className="suite-bar">
         <h2>Live checks against the running server</h2>
         <p className="num tally" aria-label="Check counts">
-          {count('pass')} passed, {count('fail')} failed, {count('idle') + count('running')} waiting
+          {count('pass')} passed, {count('fail')} failed, {count('idle') + count('running')} not run yet
         </p>
         <div className="actions">
           <button type="button" className="btn btn-primary" onClick={() => void runAll()} disabled={!ready || busy}>
-            {busy ? 'Running' : 'Run all 6'}
+            {busy ? 'Running' : `Run all ${ORDER.length}`}
           </button>
           <button type="button" className="btn" onClick={() => { setStatuses({}); setResetKey((k) => k + 1); }} disabled={busy}>
             Reset

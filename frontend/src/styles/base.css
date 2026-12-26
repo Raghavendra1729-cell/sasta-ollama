@@ -184,6 +184,24 @@ textarea {
   width: 132px;
 }
 
+.field:has(select) {
+  width: 176px;
+}
+
+.settings > summary {
+  width: fit-content;
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: var(--t-sm);
+  line-height: var(--lh-sm);
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.settings > :not(summary) {
+  margin-top: 8px;
+}
+
 .check {
   display: flex;
   align-items: center;
@@ -237,6 +255,7 @@ textarea {
 }
 
 .pill {
+  white-space: nowrap;
   display: inline-block;
   padding: 1px 9px;
   border-radius: var(--r-chip);
@@ -270,6 +289,7 @@ textarea {
 }
 
 .infotip-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -283,6 +303,13 @@ textarea {
   font-size: var(--t-xs);
   line-height: 1;
   cursor: help;
+}
+
+/* The circle stays small, the area that takes a tap is larger. */
+.infotip-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 
 .infotip-bubble {

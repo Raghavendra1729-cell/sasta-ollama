@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 import { InfoTip } from '../InfoTip';
 import type { Suite, CheckStatus } from '../../hooks/useLiveCheck';
 
-const STATUS_TEXT: Record<CheckStatus, string> = {
-  idle: 'Not run',
+const STATUS_TEXT: Partial<Record<CheckStatus, string>> = {
   running: 'Running',
   pass: 'Pass',
   fail: 'Fail',
@@ -42,7 +41,7 @@ export function CheckCard({ suite, id, title, summary, tip, status, phase, error
           <p className="muted">{summary}</p>
         </div>
         <div className="test-actions">
-          <span className={`pill pill-${status}`}>{STATUS_TEXT[status]}</span>
+          {STATUS_TEXT[status] && <span className={`pill pill-${status}`}>{STATUS_TEXT[status]}</span>}
           <button type="button" className="btn" onClick={onRun} disabled={disabled}>
             {status === 'running' ? 'Running' : 'Run'}
           </button>
@@ -50,9 +49,12 @@ export function CheckCard({ suite, id, title, summary, tip, status, phase, error
       </header>
 
       {params && (
-        <div className="fields test-params" aria-label={`${title} settings`}>
-          {params}
-        </div>
+        <details className="settings test-params">
+          <summary>Settings</summary>
+          <div className="fields" role="group" aria-label={`${title} settings`}>
+            {params}
+          </div>
+        </details>
       )}
 
       <div className="evidence" aria-live="polite">

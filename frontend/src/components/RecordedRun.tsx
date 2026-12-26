@@ -7,14 +7,13 @@ interface RecordedRunProps {
   onPlay: (rec: Recording) => void;
 }
 
-
 export function RecordedRun({ recordings, disabled, onPlay }: RecordedRunProps) {
   const [picked, setPicked] = useState(0);
 
   if (recordings.length === 0) {
     return (
       <div className="recorded">
-        <h3>Recorded run</h3>
+        <h2>Recorded run</h2>
         <p className="hint">
           No recorded run yet. To make one: start the server with <code>BATCHING=off</code>, run{' '}
           <code>npm run record -- --label "batching off, 8 users"</code> in <code>frontend/</code>, then{' '}
@@ -26,7 +25,8 @@ export function RecordedRun({ recordings, disabled, onPlay }: RecordedRunProps) 
 
   return (
     <div className="recorded">
-      <h3>Recorded run</h3>
+      <h2>Recorded run</h2>
+      <p className="hint">Plays a saved run ({recordings[picked].label}) in the slots above, for comparison.</p>
       <div className="recorded-row">
         {recordings.length > 1 && (
           <select aria-label="Recorded run" className="input" value={picked} onChange={(e) => setPicked(Number(e.target.value))}>

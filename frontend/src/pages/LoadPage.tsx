@@ -51,63 +51,60 @@ export const LoadPage = memo(function LoadPage({ snapshot, status, history, samp
       />
 
       <div className="load-row">
-      <section aria-labelledby="run-title" className="runner">
-        <h2 id="run-title">Send load from this browser</h2>
-        <div className="fields">
-          <div className="field">
-            <span className="label" id="users-label">
-              Users
-            </span>
-            <div className="segmented" role="radiogroup" aria-labelledby="users-label">
-              {USER_CHOICES.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  role="radio"
-                  aria-checked={users === n}
-                  className={`seg ${users === n ? 'is-active' : ''}`}
-                  disabled={progress.running}
-                  onClick={() => setUsers(n)}
-                >
-                  {n}
-                </button>
-              ))}
+        <div className="load-side">
+          <section aria-labelledby="run-title" className="runner">
+            <h2 id="run-title">Send load from this browser</h2>
+            <div className="fields">
+              <div className="field">
+                <span className="label" id="users-label">
+                  Users
+                </span>
+                <div className="segmented" role="radiogroup" aria-labelledby="users-label">
+                  {USER_CHOICES.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      role="radio"
+                      aria-checked={users === n}
+                      className={`seg ${users === n ? 'is-active' : ''}`}
+                      disabled={progress.running}
+                      onClick={() => setUsers(n)}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <NumberField id="ld-max" label="Max tokens per request" min={8} max={512} step={8} value={maxTokens} disabled={progress.running} onChange={setMaxTokens} />
+              <NumberField id="ld-per" label="Requests per user" min={1} max={20} value={perUser} disabled={progress.running} onChange={setPerUser} />
+              <div className="actions">
+                {progress.running ? (
+                  <button type="button" className="btn btn-danger" onClick={stopLoad}>
+                    Stop
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-primary" disabled={!ready}
+                    onClick={() => void start({ users, maxTokens, requestsPerUser: perUser })}>
+                    Start
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-          <NumberField id="ld-max" label="Max tokens per request" min={8} max={512} step={8} value={maxTokens} disabled={progress.running} onChange={setMaxTokens} />
-          <NumberField id="ld-per" label="Requests per user" min={1} max={20} value={perUser} disabled={progress.running} onChange={setPerUser} />
-          <div className="actions">
-            {progress.running ? (
-              <button type="button" className="btn btn-danger" onClick={stopLoad}>
-                Stop
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary" disabled={!ready}
-                onClick={() => void start({ users, maxTokens, requestsPerUser: perUser })}>
-                Start
-              </button>
-            )}
-          </div>
-        </div>
-        <p className="hint">
-          The browser runs at most 4 users. For 8, run <code>npm run demo-load</code> in <code>frontend/</code>.
-        </p>
-        <div>
-          <CopyButton text="npm run demo-load" />
-        </div>
-        {!ready && <p className="note-warn">The model is not ready, so load cannot start.</p>}
+            <p className="hint">
+              The browser runs at most 4 users. For 8, run <code>make demo-load</code> in a terminal. <CopyButton text="make demo-load" />
+            </p>
+            {!ready && <p className="note-warn">The model is not ready, so load cannot start.</p>}
 
-        {(progress.running || progress.done > 0) && (
-          <p className="progress num" role="status">
-            {int(progress.done)} of {int(progress.planned)} requests done, {int(progress.ok)} ok, {int(progress.rejected429)} rejected with 429, {int(progress.errors)} errors
-            {progress.running ? '' : ' (finished)'}
-          </p>
-        )}
-      </section>
-      <div className="load-side">
+            {(progress.running || progress.done > 0) && (
+              <p className="progress num" role="status">
+                {int(progress.done)} of {int(progress.planned)} requests done, {int(progress.ok)} ok, {int(progress.rejected429)} rejected with 429, {int(progress.errors)} errors
+                {progress.running ? '' : ' (finished)'}
+              </p>
+            )}
+          </section>
+          <RecordedRun recordings={recordings} disabled={playing !== null} onPlay={play} />
+        </div>
         <MeasuredPanel comparison={COMPARISON} />
-        <RecordedRun recordings={recordings} disabled={playing !== null} onPlay={play} />
-      </div>
       </div>
 
       {runs.length > 0 && (
