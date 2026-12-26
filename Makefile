@@ -2,23 +2,32 @@
 PYTHON := .venv/bin/python
 PYTHON_BIN ?= python3.13
 
-.PHONY: help setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check demo-load record-stats
+.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check demo-load record-stats
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
 
-setup: ## Create .env, install backend + frontend deps, and build the UI
+check-tools:
+	@test "$$(uname -sm)" = "Darwin arm64" || (echo "This needs an Apple Silicon Mac: the model runs on MLX."; exit 1)
+	@command -v $(PYTHON_BIN) >/dev/null || (echo "$(PYTHON_BIN) not found. Install Python 3.13, or pass PYTHON_BIN=/path/to/python3.13"; exit 1)
+	@command -v npm >/dev/null || (echo "npm not found. Install Node 24."; exit 1)
+
+check-setup:
+	@test -x $(PYTHON) || (echo "Not set up yet. Run make setup first."; exit 1)
+
+setup: check-tools ## Create .env, install backend + frontend deps, and build the UI
 	@test -f .env || cp .env.example .env
 	$(PYTHON_BIN) -m venv .venv
 	$(PYTHON) -m pip install --upgrade pip
 	$(PYTHON) -m pip install -r backend/requirements-dev.txt
 	$(MAKE) ui-build
+	@echo "Done. Run make start, then open http://127.0.0.1:8000"
 
-start: ## Run backend API and built UI together on http://127.0.0.1:8000
+start: check-setup ## Run backend API and built UI together on http://127.0.0.1:8000
 	@test -f frontend/dist/index.html || (cd frontend && npm run build)
 	PYTHONPATH=backend $(PYTHON) -m app.main
 
-dev: ## Run backend (:8000) and frontend hot-reload (:5173) together
+dev: check-setup ## Run backend (:8000) and frontend hot-reload (:5173) together
 	@echo "Backend: http://127.0.0.1:8000 | Frontend: http://localhost:5173 (Ctrl+C stops both)"
 	@bash -c 'trap "kill 0" EXIT INT TERM; \
 		PYTHONPATH=backend $(PYTHON) -m app.main & \

@@ -1,5 +1,6 @@
 import ipaddress
 import logging
+import socket
 import sys
 import threading
 from collections.abc import Callable
@@ -97,7 +98,23 @@ class Server(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
+def exit_if_port_taken(host: str, port: int) -> None:
+    """Stops with a clear message before the model loads. uvicorn binds only after startup, and
+    its own bind error is easy to miss among the log lines."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError as error:
+            raise SystemExit(
+                f"Cannot listen on {host}:{port} ({error.strerror}). If another server is "
+                "running there, stop it, or set PORT in .env."
+            ) from error
+
+
 def serve(app: FastAPI, config: Settings) -> None:
+    exit_if_port_taken(config.host, config.port)
     options = uvicorn.Config(
         app, host=config.host, port=config.port, log_config=None, access_log=False
     )

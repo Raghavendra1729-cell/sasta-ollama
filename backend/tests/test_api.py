@@ -17,7 +17,7 @@ from app.api.chat import EventReader, make_emit
 from app.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from app.api.sse import sse_error
 from app.config import settings
-from app.main import create_app
+from app.main import create_app, exit_if_port_taken
 from app.services.model_host import MODEL_LOAD_FAILED
 from app.services.scheduler import INFERENCE_FAILED
 from tests.fakes import FakeModel, FakeTokenizer
@@ -1056,3 +1056,13 @@ def test_rejected_counter_has_the_queue_full_reason():
                 thread.join(timeout=10)
     finally:
         model.gate.set()
+
+
+def test_a_taken_port_stops_with_a_message_that_says_what_to_do():
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        with pytest.raises(SystemExit, match=f"127.0.0.1:{port} .*set PORT in .env"):
+            exit_if_port_taken("127.0.0.1", port)
+    exit_if_port_taken("127.0.0.1", port)
