@@ -30,7 +30,8 @@ All settings come from `.env` (see `.env.example`).
 | `MAX_BATCH` | 8 | most requests decoding together |
 | `MAX_QUEUE` | 8 | most requests waiting; more get 429 |
 | `MAX_CONTEXT_TOKENS` | 8192 | longest prompt plus answer |
-| `PREFILL_CHUNK_SIZE` | 512 | prompt positions read per loop turn: requests that arrive together share one pass up to this many (rows times the longest prompt); a longer prompt is read alone in chunks of this size, and running rows wait one chunk per turn |
+| `PREFILL_CHUNK_SIZE` | 512 | prompt positions read per loop turn: requests that arrive together share one pass up to this many (rows times the longest prompt); a longer prompt is read alone in chunks of this size |
+| `PREFILL_CHUNK_BUSY` | 128 | the same limit while other requests are writing, because they wait for each pass. Smaller means shorter pauses for them and a slower first token for the one joining |
 | `MAX_MESSAGES`, `MAX_MESSAGE_CHARS` | 64, 100000 | cheap size caps checked before tokenizing |
 | `MAX_BODY_BYTES` | 1000000 | bigger bodies get 413: early from `Content-Length`, otherwise once the bytes received pass the cap |
 | `SHARED_SECRET` | empty | when set, every `/v1/*` call and `/metrics` need `X-Shared-Secret` or `Authorization: Bearer` |

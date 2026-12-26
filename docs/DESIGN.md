@@ -46,13 +46,13 @@ Layers (paths are under `backend/app/`):
 One thread owns the model and the batch. Each turn:
 
 1. Drop cancelled requests from the waiting queue.
-2. Admit, if nothing is being prefilled and a slot is free: take waiting requests in order while they fit the free slots and `PREFILL_CHUNK_SIZE` positions (rows times the longest prompt) and share the same prefix-cache situation. At least one is always taken.
+2. Admit, if nothing is being prefilled and a slot is free: take waiting requests in order while they fit the free slots and the prefill budget (rows times the longest prompt; 512 positions, or 128 while other rows are writing) and share the same prefix-cache situation. At least one is always taken.
 3. If something is being prefilled, read and send the decode step that is in flight first.
 4. Prefill: a group runs as one right-padded forward pass; a single prompt over the budget runs one chunk. Prefill covers every prompt token except the last, and only the cache is evaluated, so the output head never runs. A finished prompt's cache is added to the batch as a new row, with its last prompt token as the row's next input.
 5. Decode, one step ahead: start step n+1 on the GPU from step n's tokens (still an `mx.array`, plus the last prompt token of any row that just joined), then read step n's tokens with one `.tolist()` and, for each row, detokenize, check stop strings, EOS, `max_tokens` and cancel, and send the event. Rows that finished leave the batch and the in-flight step.
 6. Sleep on a condition variable only when there is nothing to do.
 
-A step is one forward pass of shape `(rows, 1)` and one sampling graph for all rows (`sampler.sample_batch`: greedy, temperature, top-k, top-p, and top-5 only when a row asked for `debug`). MLX's buffer cache is cleared every 256 steps.
+A step is one forward pass of shape `(rows, 1)` and one sampling graph for all rows (`sampler.sample_batch`: greedy, temperature, top-k, top-p, and top-5 only when a row asked for `debug`). MLX's pool of freed arrays is capped at 1 GB when the engine loads.
 
 ## The batch KV cache
 

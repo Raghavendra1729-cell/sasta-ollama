@@ -18,7 +18,6 @@ logger = logging.getLogger("sasta_ollama.scheduler")
 
 INFERENCE_FAILED = "inference failed; see server log"
 SHUTTING_DOWN = "server shutting down"
-CLEAR_CACHE_EVERY = 256
 SHUTDOWN_JOIN_S = 30.0
 
 
@@ -108,7 +107,6 @@ class BatchScheduler:
         self._prefilling: list[GenRequest] = []
         self._batch = engine.new_batch()
         self._inflight: InFlight | None = None
-        self._steps = 0
         self._stopping = False
 
         self.metrics = SchedulerMetrics()
@@ -258,13 +256,19 @@ class BatchScheduler:
                 self._fail_prefill(group[0], exc)
                 self._prefilling = []
 
+    def _prefill_budget(self) -> int:
+        """Token positions one prefill pass may read. Smaller while other requests are writing,
+        because they all wait for the pass."""
+        return self.engine.busy_chunk_size if self._active else self.engine.prefill_chunk_size
+
     def _take_group(self) -> list[GenRequest]:
         """Takes waiting requests in FIFO order while they fit the free batch slots and one
-        forward pass of at most PREFILL_CHUNK_SIZE positions (rows x longest row), and all hit
+        forward pass within the prefill budget (rows x longest row), and all hit
         the same cached prefix or all miss. Always takes at least one, so a prompt over the
         budget is prefilled alone in chunks. Stops the group before a later request whose
         lookup raises, so only a failing head raises and nothing is lost."""
         engine = self.engine
+        budget = self._prefill_budget()
         first = self._waiting[0]
         prefix = engine.cached_prefix(first.prefix_key)
         width = engine.tokens_to_prefill(first.prompt_ids, first.prefix_key)
@@ -274,7 +278,7 @@ class BatchScheduler:
             nxt = self._waiting[count]
             try:
                 new_width = max(width, engine.tokens_to_prefill(nxt.prompt_ids, nxt.prefix_key))
-                if (count + 1) * new_width > engine.prefill_chunk_size:
+                if (count + 1) * new_width > budget:
                     break
                 if engine.cached_prefix(nxt.prefix_key) != prefix:
                     break
@@ -295,7 +299,7 @@ class BatchScheduler:
             self._cancel_prefilling(request)
             return
         try:
-            if not self.engine.prefill_step(request.prefill):
+            if not self.engine.prefill_step(request.prefill, self._prefill_budget()):
                 return
             cancelled = request.cancel.is_set()
             if not cancelled:
@@ -312,7 +316,9 @@ class BatchScheduler:
     def _prefill_group(self) -> None:
         group = [r for r in self._prefilling if not self._finish_if_cancelled(r)]
         try:
-            fits = not group or self.engine.prefill_group([r.prefill for r in group])
+            fits = not group or self.engine.prefill_group(
+                [r.prefill for r in group], self._prefill_budget()
+            )
         except Exception as exc:
             for request in group:
                 self._fail_prefill(request, exc)
@@ -412,9 +418,6 @@ class BatchScheduler:
             any(r.debug for r in rows),
         )
         mx.async_eval(tokens, *(top5 or ()))
-        self._steps += 1
-        if self._steps % CLEAR_CACHE_EVERY == 0:
-            mx.clear_cache()
         return InFlight(rows, tokens, top5)
 
     def _read_step(self, step: InFlight) -> tuple[list[int], list | None]:

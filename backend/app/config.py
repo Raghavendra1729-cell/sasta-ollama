@@ -38,6 +38,7 @@ class Settings:
     prefix_cache_max_mb: float = 512
     prefix_cache_ttl_s: float = 300
     prefill_chunk_size: int = 512
+    prefill_chunk_busy: int = 128
     max_messages: int = 64
     max_message_chars: int = 100000
     max_body_bytes: int = 1000000
@@ -63,6 +64,7 @@ class Settings:
             prefix_cache_max_mb=float(env("PREFIX_CACHE_MAX_MB", defaults.prefix_cache_max_mb)),
             prefix_cache_ttl_s=float(env("PREFIX_CACHE_TTL_S", defaults.prefix_cache_ttl_s)),
             prefill_chunk_size=int(env("PREFILL_CHUNK_SIZE", defaults.prefill_chunk_size)),
+            prefill_chunk_busy=int(env("PREFILL_CHUNK_BUSY", defaults.prefill_chunk_busy)),
             max_messages=int(env("MAX_MESSAGES", defaults.max_messages)),
             max_message_chars=int(env("MAX_MESSAGE_CHARS", defaults.max_message_chars)),
             max_body_bytes=int(env("MAX_BODY_BYTES", defaults.max_body_bytes)),
@@ -89,6 +91,8 @@ class Settings:
             raise ValueError(f"PREFIX_CACHE_TTL_S must be > 0, got {self.prefix_cache_ttl_s}")
         if self.prefill_chunk_size < 1:
             raise ValueError(f"PREFILL_CHUNK_SIZE must be >= 1, got {self.prefill_chunk_size}")
+        if self.prefill_chunk_busy < 1:
+            raise ValueError(f"PREFILL_CHUNK_BUSY must be >= 1, got {self.prefill_chunk_busy}")
         if self.max_messages < 1:
             raise ValueError(f"MAX_MESSAGES must be >= 1, got {self.max_messages}")
         if self.max_message_chars < 1:

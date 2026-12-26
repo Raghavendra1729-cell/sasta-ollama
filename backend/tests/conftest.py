@@ -16,6 +16,7 @@ for name, value in {
     "PREFIX_CACHE_MAX_MB": "512",
     "PREFIX_CACHE_TTL_S": "300",
     "PREFILL_CHUNK_SIZE": "512",
+    "PREFILL_CHUNK_BUSY": "128",
     "MAX_MESSAGES": "64",
     "MAX_MESSAGE_CHARS": "100000",
     "MAX_BODY_BYTES": "1000000",

@@ -294,3 +294,18 @@ def test_solo_matches_a_plain_decode_loop(engine, solo_runs):
         ids = engine.encode_chat([{"role": "user", "content": text}])
         reference = plain_greedy(engine, ids, MAX_TOKENS)
         assert_same_tokens(engine, index, text, reference, solo_tokens)
+
+
+def test_long_prompt_joining_in_small_chunks_matches_reading_it_alone(engine, make_scheduler):
+    text = " ".join(PROMPTS * 8)
+    alone = run_solo(engine, make_scheduler(1), text)
+    scheduler = make_scheduler(8)
+    running, running_sink = build(engine, PROMPTS[0], max_tokens=300)
+    scheduler.submit(running)
+    wait_for_tokens(running_sink, 5)
+    joined = run_solo(engine, scheduler, text)
+    running.cancel.set()
+    running_sink.wait()
+    assert_batched(joined)
+    assert joined.done.prompt_tokens > engine.prefill_chunk_size > engine.busy_chunk_size
+    assert_same_tokens(engine, 0, text, alone.tokens, joined.tokens)

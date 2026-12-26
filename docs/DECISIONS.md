@@ -23,11 +23,11 @@ What I used each tool for here.
 
 ## D2. Prefill: requests that arrive together share one forward pass
 
-**Picked.** Each loop turn admits a group: waiting requests in arrival order, while they fit the free batch slots and `PREFILL_CHUNK_SIZE` token positions (rows times the longest prompt), and while they all miss the prefix cache or all hit the same entry. The group runs as one right-padded forward pass on a plain mlx-lm cache. Padding at the end of a row is never seen by its real tokens under the causal mask. Each row's real columns are then cut out and added to the batch as a new row. A prompt bigger than the budget is prefilled alone, one chunk per turn, with a decode step for the running rows in between.
+**Picked.** Each loop turn admits a group: waiting requests in arrival order, while they fit the free batch slots and the prefill budget in token positions (rows times the longest prompt), and while they all miss the prefix cache or all hit the same entry. The group runs as one right-padded forward pass on a plain mlx-lm cache. Padding at the end of a row is never seen by its real tokens under the causal mask. Each row's real columns are then cut out and added to the batch as a new row. A prompt bigger than the budget is prefilled alone, one chunk per turn, with a decode step for the running rows in between. The budget is `PREFILL_CHUNK_SIZE` (512) when nobody is writing and `PREFILL_CHUNK_BUSY` (128) when somebody is, because every running row waits for the pass.
 
 **Alternative.** One request per turn, which was the first version: a burst of 8 short prompts became 8 single-row passes, each followed by a decode step, and time to first token grew in a staircase. Putting prefill tokens and decode tokens in the same forward pass under one budget, as vLLM does: it needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do, so it would mean writing my own attention. Batching long prompts together: a long prompt is already compute-bound, so a second one in the same pass makes the first caller wait for both and gains little.
 
-**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller `PREFILL_CHUNK_SIZE` makes that pause shorter and the prompt slower to read. The `long-burst` file shows the pause (the largest gap between streamed chunks), see TESTING.md.
+**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. `make join-pause` measures both sides of the trade, and TESTING.md has the numbers for 512 against 128.
 
 ## D3. Prefill never computes the output head
 
@@ -57,7 +57,7 @@ What I used each tool for here.
 
 ## D7. Limits: wait for a slot, 429 for a full queue
 
-**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX's buffer cache is cleared every 256 decode steps, and `/v1/stats` shows both active and cache memory.
+**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GB (INCIDENTS.md, "Long bursts froze for seconds"). `/v1/stats` shows both active and cache memory.
 
 **Alternative.** The earlier memory check, which paused admission above a `MEMORY_LIMIT_GB`: with the default limit and these sizes it could never fire, and it ignored the buffer cache and other processes, so it looked like protection without being any.
 

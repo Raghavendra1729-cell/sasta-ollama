@@ -10,6 +10,10 @@ from app.config import Settings
 from app.services.batch import Batch
 from app.services.prefix_cache import PrefixKVCache
 
+# MLX keeps freed arrays for reuse, by default up to most of the Mac's memory. Every join and
+# prefill chunk makes arrays of a new size, so the old ones pile up unused and the Mac swaps.
+BUFFER_POOL_BYTES = 1024 * 1024 * 1024
+
 
 @dataclass
 class Prefill:
@@ -31,6 +35,7 @@ class Engine:
         tokenizer,
         prefix_cache: PrefixKVCache,
         prefill_chunk_size: int,
+        busy_chunk_size: int | None = None,
         cache_factory: Callable = make_prompt_cache,
         load_time_s: float = 0.0,
     ) -> None:
@@ -38,6 +43,7 @@ class Engine:
         self.tokenizer = tokenizer
         self.prefix_cache = prefix_cache
         self.prefill_chunk_size = prefill_chunk_size
+        self.busy_chunk_size = busy_chunk_size or prefill_chunk_size
         self.cache_factory = cache_factory
         self.load_time_s = load_time_s
 
@@ -89,15 +95,15 @@ class Engine:
         prefill.pos = prefill.cached_tokens = len(prefill.prefix_key)
         prefill.prefix_hit = True
 
-    def prefill_step(self, prefill: Prefill) -> bool:
-        """Runs the next chunk of one prompt. The last prompt token is left for the first
-        decode step. Returns True when nothing is left to prefill."""
+    def prefill_step(self, prefill: Prefill, budget: int) -> bool:
+        """Runs the next `budget` tokens of one prompt. The last prompt token is left for the
+        first decode step. Returns True when nothing is left to prefill."""
         ids = prefill.prompt_ids
         stop = len(ids) - 1
         prefix_len = len(prefill.prefix_key or ())
         if prefill.pos < stop:
             start = prefill.pos
-            end = min(start + self.prefill_chunk_size, stop)
+            end = min(start + budget, stop)
             if start < prefix_len:
                 end = min(end, prefix_len)
             self.model(mx.array([ids[start:end]], dtype=mx.int32), cache=prefill.cache)
@@ -107,20 +113,20 @@ class Engine:
                 self.prefix_cache.put(prefill.prefix_key, prefill.cache)
         return prefill.pos >= stop
 
-    def prefill_group(self, group: list[Prefill]) -> bool:
+    def prefill_group(self, group: list[Prefill], budget: int) -> bool:
         """Prefills prompts that share one cache situation (all miss or all hit the same
         prefix) in a single forward pass. Each row's remaining tokens are right-padded to the
         longest; padding at the end is never seen by real tokens under the causal mask.
         Afterwards each prefill gets its own cache holding only its real columns.
-        Returns False, without running anything, if the group no longer fits one chunk because
-        its cached prefix went away after it was formed."""
+        Returns False, without running anything, if the group no longer fits `budget` positions
+        because its cached prefix went away after it was formed."""
         key = group[0].prefix_key
         cached = self.prefix_cache.get(key, count=False) if key is not None else None
         prefix = key if cached is not None else None
         start = len(prefix or ())
         ends = [len(p.prompt_ids) - 1 for p in group]
         width = max(end - start for end in ends)
-        if len(group) * width > self.prefill_chunk_size:
+        if len(group) * width > budget:
             return False
         looked_up = sum(p.prefix_key is not None for p in group)
         self.prefix_cache.count_lookups(cached is not None, looked_up)
@@ -168,6 +174,7 @@ class Engine:
 
 def load_engine(config: Settings) -> Engine:
     started = time.perf_counter()
+    mx.set_cache_limit(BUFFER_POOL_BYTES)
     model, tokenizer = load(config.model_id)
     prefix_cache = PrefixKVCache(
         max_entries=config.prefix_cache_max_entries,
@@ -179,5 +186,6 @@ def load_engine(config: Settings) -> Engine:
         tokenizer,
         prefix_cache,
         config.prefill_chunk_size,
+        config.prefill_chunk_busy,
         load_time_s=round(time.perf_counter() - started, 2),
     )

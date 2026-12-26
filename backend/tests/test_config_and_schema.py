@@ -38,6 +38,7 @@ def test_batching_off_forces_one_row():
         {"prefix_cache_max_mb": 0},
         {"prefix_cache_ttl_s": -1},
         {"prefill_chunk_size": 0},
+        {"prefill_chunk_busy": 0},
     ],
 )
 def test_settings_rejects_out_of_range_bounds(kwargs):

@@ -1,9 +1,12 @@
 import threading
 import time
+from itertools import pairwise
 
 import mlx.core as mx
 import pytest
 
+from app.config import Settings
+from app.services import engine as engine_module
 from app.services import scheduler as scheduler_module
 from app.services.engine import Engine, Prefill
 from app.services.prefix_cache import PrefixKVCache
@@ -25,7 +28,7 @@ from tests.helpers import Sink
 WAIT_S = 10.0
 
 
-def make_engine(model=None, chunk=512, eos=None) -> Engine:
+def make_engine(model=None, chunk=512, eos=None, busy_chunk=None) -> Engine:
     model = model or FakeModel()
     prefix_cache = PrefixKVCache(max_entries=4, max_memory_mb=16, ttl_seconds=60)
     return Engine(
@@ -33,6 +36,7 @@ def make_engine(model=None, chunk=512, eos=None) -> Engine:
         FakeTokenizer(model.vocab, eos),
         prefix_cache,
         chunk,
+        busy_chunk,
         cache_factory=make_fake_cache,
     )
 
@@ -655,8 +659,8 @@ def test_cancel_during_the_last_prefill_chunk_never_joins(scheduler_factory):
     original = engine.prefill_step
     req, sink = request("hello world", 10)
 
-    def cancelling_prefill_step(prefill):
-        done = original(prefill)
+    def cancelling_prefill_step(prefill, budget):
+        done = original(prefill, budget)
         req.cancel.set()
         return done
 
@@ -879,7 +883,7 @@ def test_prefill_evaluates_only_cache_state(monkeypatch):
     prefill = Prefill(list(range(1, 11)), None)
     engine.start_prefill(prefill)
     steps = 1
-    while not engine.prefill_step(prefill):
+    while not engine.prefill_step(prefill, 4):
         steps += 1
 
     assert steps == 3
@@ -891,7 +895,7 @@ def test_prefill_leaves_the_last_token_and_snapshots_the_prefix():
     engine = make_engine(chunk=4)
     prefill = Prefill(list(range(1, 11)), tuple(range(1, 7)))
     engine.start_prefill(prefill)
-    while not engine.prefill_step(prefill):
+    while not engine.prefill_step(prefill, 4):
         pass
     assert prefill.pos == 9
     assert prefill.cache[0].offset == 9
@@ -922,9 +926,9 @@ def test_first_token_is_emitted_before_the_next_request_prefills(scheduler_facto
     order = []
     real_prefill_step = engine.prefill_step
 
-    def recording_prefill_step(prefill):
+    def recording_prefill_step(prefill, budget):
         order.append(("prefill", tuple(prefill.prompt_ids)))
-        return real_prefill_step(prefill)
+        return real_prefill_step(prefill, budget)
 
     engine.prefill_step = recording_prefill_step
     scheduler = scheduler_factory(engine=engine)
@@ -1093,6 +1097,78 @@ def test_long_prompt_is_prefilled_alone_in_chunks_while_rows_keep_decoding(sched
     assert all(b == 1 for b, _ in model.prefill_shapes[:5])
     assert len(running_sink.tokens) > before
     running.cancel.set()
+
+
+def test_prompt_is_read_in_small_chunks_only_while_others_are_writing():
+    model = FakeModel()
+    scheduler = manual_scheduler(engine=make_engine(model, chunk=16, busy_chunk=4), max_batch=4)
+    long_ids = [5 + i % 20 for i in range(21)]
+
+    alone, alone_sink = request(ids=long_ids, max_tokens=3)
+    scheduler.submit(alone)
+    run_turns(scheduler, [alone_sink])
+    assert model.prefill_shapes == [(1, 16), (1, 4)]
+
+    running, running_sink = request("hello", 60)
+    scheduler.submit(running)
+    while len(running_sink.tokens) < 2:
+        scheduler._turn()
+    model.prefill_shapes.clear()
+    joining, joining_sink = request(ids=long_ids, max_tokens=3)
+    scheduler.submit(joining)
+    written = []
+    while not joining_sink.tokens:
+        scheduler._turn()
+        written.append(len(running_sink.tokens))
+    assert model.prefill_shapes == [(1, 4)] * 5
+    assert all(later > earlier for earlier, later in pairwise(written))
+
+    run_turns(scheduler, [joining_sink, running_sink])
+    assert alone_sink.tokens == joining_sink.tokens == reference_ids(long_ids, 3)
+    assert running_sink.tokens == reference_tokens("hello", 60)
+
+
+def test_group_joining_a_running_batch_keeps_the_small_budget():
+    model = FakeModel()
+    scheduler = manual_scheduler(engine=make_engine(model, chunk=64, busy_chunk=8), max_batch=8)
+    running, running_sink = request("hello", 40)
+    scheduler.submit(running)
+    while len(running_sink.tokens) < 2:
+        scheduler._turn()
+    model.prefill_shapes.clear()
+    pairs = [request(text, 4) for text in ("abcd", "abce", "abcf", "abcg")]
+    for req, _ in pairs:
+        scheduler.submit(req)
+    run_turns(scheduler, [running_sink, *(sink for _, sink in pairs)])
+    assert model.prefill_shapes == [(2, 3), (2, 3)]
+    for req, sink in pairs:
+        assert sink.tokens == reference_ids(req.prompt_ids, 4)
+
+
+def test_small_chunks_still_store_the_system_prompt_and_can_be_cancelled():
+    model = FakeModel()
+    engine = make_engine(model, chunk=64, busy_chunk=4)
+    scheduler = manual_scheduler(engine=engine, max_batch=4)
+    running, running_sink = request("hello", 80)
+    scheduler.submit(running)
+    while len(running_sink.tokens) < 2:
+        scheduler._turn()
+    prefix = list(range(1, 11))
+    first, first_sink = request(ids=[*prefix, 40, 41, 42], max_tokens=3, prefix_len=len(prefix))
+    scheduler.submit(first)
+    run_turns(scheduler, [first_sink])
+    assert engine.prefix_cache.has(tuple(prefix))
+    assert first_sink.tokens == reference_ids(first.prompt_ids, 3)
+
+    stopped, stopped_sink = request(ids=list(range(1, 40)), max_tokens=3)
+    scheduler.submit(stopped)
+    scheduler._turn()
+    scheduler._turn()
+    stopped.cancel.set()
+    run_turns(scheduler, [stopped_sink, running_sink])
+    assert stopped_sink.done.finish_reason == "cancelled"
+    assert 0 < stopped.prefill.pos < 38
+    assert running_sink.tokens == reference_tokens("hello", 80)
 
 
 def test_cancel_of_one_member_during_group_prefill_leaves_the_others(scheduler_factory):
@@ -1272,15 +1348,13 @@ def test_tokens_already_read_are_emitted_when_launching_the_next_step_fails(
     assert len(sink.tokens) == 2
 
 
-def test_cache_is_cleared_every_256_decode_steps(scheduler_factory, monkeypatch):
-    cleared = []
-    monkeypatch.setattr(mx, "clear_cache", lambda: cleared.append(1))
-    model = FakeModel()
-    scheduler = scheduler_factory(engine=make_engine(model))
-    req, sink = request("hello world", 600)
-    scheduler.submit(req)
-    sink.wait()
-    assert len(cleared) == len(model.decode_batch_sizes) // 256 == 2
+def test_engine_load_bounds_the_mlx_buffer_pool(monkeypatch):
+    limits = []
+    monkeypatch.setattr(engine_module.mx, "set_cache_limit", limits.append)
+    monkeypatch.setattr(engine_module, "load", lambda model_id: (FakeModel(), FakeTokenizer()))
+    engine = engine_module.load_engine(Settings(prefill_chunk_size=256, prefill_chunk_busy=64))
+    assert limits == [engine_module.BUFFER_POOL_BYTES]
+    assert (engine.prefill_chunk_size, engine.busy_chunk_size) == (256, 64)
 
 
 def test_stats_report_cache_memory_and_row_timestamps(scheduler_factory):
