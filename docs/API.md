@@ -98,7 +98,7 @@ Every error body has the OpenAI shape:
 
 | Status | When |
 |---|---|
-| 400 | bad body (invalid JSON, empty or blank messages, non-text content parts, values out of range, too many or too long messages), unsupported fields or tool messages (`unsupported_parameter`), `n` other than 1, prompt of `MAX_CONTEXT_TOKENS` tokens or more, a prompt under 2 tokens, malformed `Content-Length` |
+| 400 | bad body (invalid JSON, empty or blank messages, text with half of an emoji, non-text content parts, values out of range, too many or too long messages), unsupported fields or tool messages (`unsupported_parameter`), `n` other than 1, prompt of `MAX_CONTEXT_TOKENS` tokens or more, a prompt under 2 tokens, malformed `Content-Length` |
 | 401 | `SHARED_SECRET` is set and the secret is missing or wrong |
 | 404 | unknown model in `POST /v1/chat/completions` or `GET /v1/models/{id}` (`model_not_found`) |
 | 413 | body larger than `MAX_BODY_BYTES`, by header or by the bytes actually sent |

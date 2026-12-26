@@ -48,7 +48,7 @@ Docker Desktop forwards `host.docker.internal` to a server bound to `127.0.0.1`,
 
 `/health` never waits for the GPU, so the gateway's poll works during a batch. A 429 or a 400 with code `unsupported_parameter` tells the gateway to try another provider.
 
-A gateway outside this Mac needs a tunnel to port 8000. Set `SHARED_SECRET` before opening one, and remember that it protects only `/v1/*` and `/metrics`, so `/` and `/health` are public then.
+A gateway outside this Mac needs a tunnel to port 8000. Set `SHARED_SECRET` before opening one, and remember that it protects only `/v1/*` and `/metrics`, so the UI, `/health` and FastAPI's `/docs` are public then.
 
 ## Metrics
 
@@ -113,7 +113,7 @@ To follow one request:
 |---|---|
 | `/health` says `"status": "error"` | The model failed to load. The reason is in the server log, usually a wrong `MODEL_ID` or no network on the first download. Fix `.env` and restart. |
 | Chat returns 503 for a long time | The model is still loading (first download) or failed; check `/health`. |
-| Many 429s | The batch and the queue are full: the client sends more than `MAX_BATCH + MAX_QUEUE` at once, or the requests are long. Send fewer at once, or raise `MAX_QUEUE`. |
+| Many 429s | The queue is full: requests arrive faster than the server reads their prompts, or every slot is busy with a long answer. A sudden burst can fill the queue while slots are still free, because requests wait there until the current turn ends. Send fewer at once, or raise `MAX_QUEUE`. |
 | Answers look like nonsense after an engine change | Run `make test-gpu`; the sanity set and the same-answer tests catch padding and mask mistakes. |
 | Every request in a batch fails at once | The shared step raised and the batch was reset on purpose ([D10](DECISIONS.md#d10-failures-stay-as-small-as-they-can)). The traceback is in the log next to the request ids. |
 | Far fewer tokens per second than in [TESTING.md](TESTING.md) | Something else uses the GPU or the memory bandwidth (another model, a big build, a video). Check Activity Monitor. |

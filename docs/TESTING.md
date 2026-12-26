@@ -21,7 +21,7 @@ These run the real `Batch`, `Engine`, `BatchScheduler` and API on top of a fake 
 
 The tests set their own environment and never read `.env`, so a developer's settings (for example a `SHARED_SECRET`) do not change the result.
 
-Result on this machine (27 December 2026): 248 passed, 12 deselected (the real-model tests) in about 18 s.
+Result on this machine (27 December 2026): 251 passed, 12 deselected (the real-model tests) in about 10 s.
 
 ## 2. Real-model tests (run locally)
 
@@ -44,7 +44,7 @@ These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once per test file and run a
 
 The batch tests also assert that some token was produced with a batch size above 1, so a silent fall back to one-at-a-time would fail.
 
-Result (27 December 2026): the first 11 passed in 52 s, and the long-prompt join, which I added after that, passed on its own. One prompt had a near-tie flip at step 11 with a gap of 0.0156 ([D11](DECISIONS.md#d11-what-same-answer-means)).
+Result (27 December 2026): 12 passed in 50 s. In an earlier run one prompt had a near-tie flip at step 11 with a gap of 0.0156 ([D11](DECISIONS.md#d11-what-same-answer-means)).
 
 ## 3. Load test
 
@@ -107,7 +107,7 @@ Extra figures from the same files:
 - **Spread at 8 users in `distinct`** (min to max of 3 runs, total tok/s): batching on 136.8 to 161.2, batching off 22.7 to 30.1, `mlx_lm.server` 89.5 to 97.6.
 - **Longest gap between two streamed chunks** (ms, median run), users 1, 2, 4, 8 in `distinct`: batching on 31, 237, 793, 1357; batching off 29, 43, 42, 62; `mlx_lm.server` 27, 71, 86, 2857.
 - **Errors.** None from my server in any run, and no 429s anywhere. `mlx_lm.server` had `ConnectError` on 1 or 2 of 24 requests in 4 of its 6 runs at 8 users (`distinct` run 3, `shared-system` runs 1 to 3).
-- **Batching off at 8 users.** The work per request is the same at every level, so I compare batching with the 43.0 tok/s of batching off at 4 users and not with the 30.0 at 8 (runs 22.7, 30.0, 30.1).
+- **Batching off at 8 users.** The work per request is the same at every level, but the median gap between tokens was 21 ms at 4 users and 30 ms at 8. The 8-user runs come last and this Mac has no fan, so heat is the likely reason. That is why I compare batching with the 43.0 tok/s of batching off at 4 users and not with the 30.0 at 8 (runs 22.7, 30.0, 30.1). The same heat may have slowed `mlx_lm.server` at 8 users in `distinct`, where its median gap was 63 ms against 45 ms in `shared-system`, so the rows for 1 to 4 users are the safer comparison.
 - **Batching on at 8 users** gives 157.6 tok/s against 43.6 for one user, 3.6x.
 - **`long-burst`, side by side** (median run of 3, about three hours apart). Read it with one difference in mind: the script then put the 204-token system prompt in front of these prompts too, and my server had it cached while `mlx_lm.server` ran with its prompt cache off, so my server could skip up to 7.8% of each prompt. The script now sends the system prompt only in `shared-system`.
 

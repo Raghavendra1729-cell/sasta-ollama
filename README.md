@@ -20,9 +20,9 @@ Total tokens per second, with the median time to first token in brackets. Each u
 | 4 | 96.5 (635 ms) | 43.0 (9.1 s) | 86.8 (786 ms) |
 | 8 | **157.6 (1.5 s)** | 30.0 (30.0 s) | 90.7 (3.1 s) |
 
-- **Batching gives 3.7 times the total speed** of one request at a time (157.6 against 43.0, the batching-off number at 4 users). I compare with that number and not with the 30.0 at 8 users, because batching off does the same work per request at every level.
+- **Batching gives 3.7 times the total speed** of one request at a time (157.6 against 43.0, the batching-off number at 4 users). I compare with that number and not with the 30.0 at 8 users, because by then the Mac had slowed down: with batching off, the gap between two tokens grew from 21 to 30 ms for the same work.
 - **A repeated system prompt is read once.** With a prompt of 806 tokens, the first token came after 117 ms instead of 2,397 ms.
-- **Shorter stops when somebody joins.** With 8 users the longest stop in a stream was 1.7 and 2.0 s in two runs, and 0.5 and 0.6 s after I made the server read new prompts in smaller pieces. In return, somebody who joins with a long prompt waits about 6% longer.
+- **Shorter stops when somebody joins.** With 8 users the longest stop in a stream was 1.7 and 2.0 s in two runs, and 0.5 and 0.6 s after I made the server read new prompts in smaller pieces. In return, somebody who joins with a long prompt waits about 6% longer. The table above is from before this change; in the same before and after runs the total speed stayed about the same.
 
 The numbers move with what else the Mac is doing: on 27 December, with other apps open, 8 users got 126 and 128 tokens per second. The method, the result files and more scenarios are in [docs/TESTING.md](docs/TESTING.md).
 
@@ -45,7 +45,7 @@ flowchart LR
     R -->|"JSON or SSE stream"| C
 ```
 
-The route answers bad requests and a full queue before any GPU work. One thread owns the model and repeats one loop: take waiting requests, read their prompts, then write one token for every running request. A long prompt is read in pieces with a decode step in between, so the others keep writing. A request joins and leaves the batch without stopping the others.
+The route answers bad requests and a full queue before any GPU work. One thread owns the model and repeats one loop: take waiting requests, read their prompts, then write one token for every running request. A long prompt is read in pieces with a decode step in between, so the others keep writing. A request can join or leave the batch while the others are in the middle of their answers.
 
 The model code and the tokenizer come from mlx-lm. The loop, the batch KV cache, the prefix cache, the sampling and the API are mine. [docs/DESIGN.md](docs/DESIGN.md) follows one request through the code and says what happens when a part fails.
 

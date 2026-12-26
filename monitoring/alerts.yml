@@ -17,7 +17,7 @@ groups:
         expr: increase(sasta_rejected_requests_total[5m]) > 0
         for: 1m
         annotations:
-          summary: Clients are getting 429 ({{ $labels.reason }}); the batch and the queue are full.
+          summary: Clients are getting 429 ({{ $labels.reason }}); the queue is full.
 
       - alert: SastaQueueFull
         expr: sasta_waiting_requests >= sasta_queue_limit
