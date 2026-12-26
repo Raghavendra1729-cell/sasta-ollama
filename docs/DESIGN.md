@@ -78,7 +78,7 @@ Requests prefilled together are right-padded to the longest and run on one mlx-l
 
 ## Prefix cache
 
-A thread-safe LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a clone and prefills only the rest. On a miss, a prompt that is read alone stops once at the end of the system prompt and saves the cache there; in a group, that part is cut out of the finished cache. Per-row positions are what make a cached entry usable by any row.
+A thread-safe LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a clone and prefills only the rest. On a miss, a prompt that is read alone stops once at the end of the system prompt and saves the cache there; in a group, that part is copied out of the finished cache, so the entry does not keep the whole group's arrays in memory. Per-row positions are what make a cached entry usable by any row.
 
 ## When a part fails
 

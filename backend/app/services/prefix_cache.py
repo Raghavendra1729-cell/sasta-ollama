@@ -51,6 +51,17 @@ class PrefixKVCache:
             cloned.append(new_layer)
         return cloned
 
+    @classmethod
+    def _own_copy(cls, kv_cache: list[Any]) -> list[Any]:
+        """A clone that owns its memory. A row cut out of a group's cache is only a view, and
+        keeping the view would keep the whole group's arrays alive, unseen by the memory limit."""
+        owned = cls._clone_cache(kv_cache)
+        for layer in owned:
+            layer.keys = mx.contiguous(layer.keys)
+            layer.values = mx.contiguous(layer.values)
+        mx.eval([(layer.keys, layer.values) for layer in owned])
+        return owned
+
     def has(self, prefix_tokens: tuple[int, ...]) -> bool:
         with self._lock:
             self._evict_expired(time.monotonic())
@@ -79,13 +90,13 @@ class PrefixKVCache:
             return self._clone_cache(kv_cache)
 
     def put(self, prefix_tokens: tuple[int, ...], kv_cache: list[Any]) -> None:
+        nbytes = self._measure_bytes(kv_cache)
+        if nbytes > self.max_memory_bytes:
+            return
+        snapshot = self._own_copy(kv_cache)
         with self._lock:
             now = time.monotonic()
             self._evict_expired(now)
-            snapshot = self._clone_cache(kv_cache)
-            nbytes = self._measure_bytes(snapshot)
-            if nbytes > self.max_memory_bytes:
-                return
             if prefix_tokens in self._store:
                 self._store.move_to_end(prefix_tokens)
             self._store[prefix_tokens] = (snapshot, now, nbytes)

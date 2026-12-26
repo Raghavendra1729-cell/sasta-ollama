@@ -77,3 +77,21 @@ def test_concurrent_reads_writes_and_clear_are_thread_safe():
         t.join()
 
     assert errors == []
+
+
+def test_a_row_cut_from_a_group_does_not_keep_the_whole_group_in_memory():
+    before = mx.get_active_memory()
+    cache = PrefixKVCache(max_entries=4, max_memory_mb=16.0, ttl_seconds=60.0)
+    group = _FakeLayer([0.0])
+    group.keys = mx.zeros((8, 2, 256, 128)) + 1
+    group.values = mx.zeros((8, 2, 256, 128)) + 1
+    mx.eval(group.keys, group.values)
+    row = _FakeLayer([0.0])
+    row.keys = group.keys[1:2, :, :30, :]
+    row.values = group.values[1:2, :, :30, :]
+    cache.put((1,), [row])
+    del group, row
+
+    held = mx.get_active_memory() - before
+    assert held <= cache.stats()["memory_bytes"] + 64 * 1024
+    assert cache.get((1,))[0].keys.shape == (1, 2, 30, 128)

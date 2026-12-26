@@ -57,3 +57,11 @@ Real problems I hit while building, what I saw, what caused it, and the fix.
 **Cause.** MLX keeps freed arrays so it can reuse them. While a prompt is read the KV arrays grow in steps, so each freed array has a size the next step cannot use, and the pool only gets bigger. I cleared it every 256 decode steps, which does not help while prompts are being read. A pool this big can also make the Mac swap.
 
 **Fix.** MLX's own limit for the pool, `mx.set_cache_limit`, set to 1 GB when the model loads, instead of my clearing. The peak in the same burst is now 1.1 GB. I first tried 256 MB, but a single long prompt then took 6.9 to 8.7 s to its first token, against 6.7 to 7.2 s before; with 1 GB it took 6.8 s. That is 2 to 4 requests each. The stops themselves got shorter because of a second change, smaller prompt chunks while others are writing ([D2](DECISIONS.md#d2-prefill-requests-that-arrive-together-share-one-forward-pass)). Numbers for both are in [TESTING.md](TESTING.md).
+
+## The prefix cache held more memory than it counted
+
+**Seen.** With 8 cached system prompts of 30 tokens, each stored from a group of 8 requests, `memory_mb` said 8.4 MB while MLX held 576 MB. The cache's limit is 512 MB, so it never noticed.
+
+**Cause.** For a group, the system prompt's part was cut out of the shared cache with a slice. In MLX a slice is a view, so every entry kept the arrays of all 8 requests alive, and the limit only counted the slice.
+
+**Fix.** The prefix cache makes its own copy of what it stores. The same check now holds 8.4 MB, and a CPU test compares the memory MLX holds with what the cache reports.
