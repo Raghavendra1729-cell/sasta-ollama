@@ -6,54 +6,158 @@ A FastAPI server runs `mlx-community/Qwen2.5-3B-Instruct-4bit` on the Mac's GPU 
 
 ```mermaid
 flowchart TB
-    C["Client: UI, openai client or gateway"] -->|"POST /v1/chat/completions"| M["Middleware<br/>request id, body size"]
-    M --> R["Route: api/chat.py<br/>secret, fields, model name, queue room"]
-    R -->|"worker thread"| K["Build the request: completions.py<br/>chat template, tokens, prefix key"]
-    K -->|"submit: context limit, queue limit"| Q[("Waiting queue<br/>MAX_QUEUE")]
-    subgraph T["GPU thread: scheduler.py"]
-        A["Admit a group that fits"] --> P["Prefill: engine.py<br/>a group in one pass, or one chunk"]
-        P -->|"finished prompt is a new row"| B[("Batch KV cache: batch.py<br/>MAX_BATCH rows")]
-        B <--> D["Decode: one step for all rows<br/>engine.py, sampler.py"]
-        P <--> X[("Prefix cache: prefix_cache.py")]
-        D --> O["Per row: text, stop strings, limits<br/>stops.py"]
-        O -->|"next turn"| A
+    C["Client: UI, openai client or gateway"]
+    subgraph L["Event loop: api/"]
+        M["middleware.py<br/>request id, body size"]
+        R["chat.py<br/>checks, then JSON or SSE"]
+        H["system.py<br/>/health, /metrics, /v1/stats"]
+        M <--> R
+        M <--> H
     end
-    Q --> A
-    O -->|"token, done and error events"| E["One asyncio queue per request"]
-    E --> F["JSON or SSE"]
-    F --> C
-    H["GET /health, /v1/stats, /metrics"] -.->|"reads counters under a short lock"| T
+    subgraph W["Worker thread: services/"]
+        K["completions.py<br/>chat template, tokens, prefix key"]
+    end
+    subgraph T["GPU thread: services/"]
+        S["scheduler.py, stops.py<br/>the loop, text, stop strings"]
+        E["engine.py, sampler.py<br/>prefill, decode, pick a token"]
+        X[("prefix_cache.py<br/>system prompts")]
+        B[("batch.py<br/>KV cache, MAX_BATCH rows")]
+        S --> E
+        E <--> X
+        E <--> B
+    end
+    C <--> M
+    R <-->|"build the request"| K
+    R -->|"waiting queue, at most MAX_QUEUE"| S
+    S -->|"events, one asyncio queue per request"| R
+    H -.->|"counters, under a short lock"| S
 ```
 
-| Folder under `backend/app/` | What it does |
+Three threads share the work, and only the GPU thread touches the model. The two queues in the middle are the only way a request goes in and its tokens come out, so a slow client never holds up the GPU.
+
+| Under `backend/app/` | What it does |
 |---|---|
 | `api/` | Everything HTTP: routes, checks that answer with a status code, SSE, client disconnect, body size, request id, shared secret |
-| `services/` | The engine, which never sees HTTP: the loop (`scheduler.py`), model calls and prefill (`engine.py`), the batch cache (`batch.py`), sampling (`sampler.py`), text and stop strings (`stops.py`), the prefix cache, loading the model in the background (`model_host.py`), counters and Prometheus text |
+| `services/scheduler.py` | The loop. Nothing in `services/` ever sees HTTP |
+| `services/engine.py`, `batch.py` | Model calls and prefill, the batch cache |
+| `services/sampler.py`, `stops.py` | Picking tokens, text and stop strings |
+| `services/prefix_cache.py` | Saved system prompts |
+| `services/model_host.py` | Loads the model in the background |
+| `services/metrics.py`, `prometheus.py` | Counters and the Prometheus text |
 | `schemas/`, `errors.py`, `config.py` | The request model and the OpenAI fields I refuse, the error shape, every setting |
 
 Outside the backend: `frontend/` is the UI, `scripts/` the load test and the checks, `bench/` the questions and the result files, `monitoring/` Prometheus and Grafana.
 
 ## One request
 
-1. Middleware gives the request an id and stops a body that is too big. The route checks the secret (if one is set) and the body. Fields that would change the answer and are not implemented get 400 (`unsupported_parameter`); the model name, `n`, message count and size are checked, and a full queue is refused with 429 before any tokenizing.
-2. The prompt is rendered with the chat template and tokenized in a worker thread. If it starts with a system message, its tokens become the prefix-cache key.
-3. `scheduler.submit` checks the context limit (400 if the prompt does not fit, `max_tokens` lowered if only the answer does not fit) and the queue, then wakes the GPU thread.
-4. The GPU thread admits it with whatever else is waiting and fits, prefills it (from a prefix-cache clone on a hit), adds it to the batch, and from then on produces one token for it per decode step.
-5. Every token goes back as an event through `loop.call_soon_threadsafe` into the request's asyncio queue. The route turns events into OpenAI chunks or one JSON body.
-6. If the client goes away, the route sets the request's cancel flag; the loop drops the row at its next step.
+This is a streamed request that passes every check.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant R as Route (chat.py)
+    participant W as Worker thread
+    participant G as GPU thread (scheduler.py)
+    C->>R: POST /v1/chat/completions
+    Note over R: secret, model loaded, fields,<br/>model name, sizes, room in the queue
+    R->>W: build_gen_request
+    Note over W: chat template, tokens, prefix key
+    W-->>R: GenRequest
+    R->>G: submit, which wakes the loop
+    Note over R,G: context limit and queue room,<br/>checked before it is queued
+    R-->>C: 200 and the role chunk
+    Note over G: wait for a slot, prefill,<br/>join the batch
+    loop every decode step
+        G-->>R: TokenEvent
+        R-->>C: SSE chunk, if there is text to send
+    end
+    alt the answer ends
+        G-->>R: DoneEvent
+        R-->>C: finish chunk, usage if asked, [DONE]
+    else the client leaves first
+        C--xR: connection closed
+        R->>G: set the cancel flag
+        Note over G: the row leaves the batch<br/>at the next step
+    end
+```
+
+The 200 goes out before the first token exists. So a problem found by a check is a normal HTTP error, and a problem after that point is an error event inside the stream. Without `stream`, the route collects the same events and answers once with JSON.
+
+- **Checks before any work.** Middleware gives the request an id and stops a body that is too big. Fields that would change the answer and are not implemented get 400 (`unsupported_parameter`). A full queue is refused with 429 before any tokenizing, and `submit` looks at the queue again because it may have filled up in the meantime.
+- **Prefix key.** If the prompt starts with a system message, that message's tokens become the key for the prefix cache.
+- **Context limit.** A prompt that does not fit gets 400. If only the answer does not fit, `max_tokens` is lowered.
+- **Way back.** The GPU thread hands each event over with `loop.call_soon_threadsafe` and never waits for the client.
+- **Client gone.** The route looks for a closed connection about every 0.25 s. A cancelled request that is still waiting or in prefill is dropped too.
+
+## Joining and leaving a running batch
+
+This is the main idea of the project. The batch is not fixed: a request joins as soon as its prompt is read, and a finished one gives its slot away while the others are in the middle of their answers. An example with `MAX_BATCH=3`, where each column is one forward pass on the GPU:
+
+```text
+GPU pass          1   2   3   4   5   6   7   8   9  10  11
+A                 R   w   w   .   w   .   w   w   .   w   w
+B                 R   w   w   .   w   .   w   x
+C (long prompt)               R   .   R   w   w   .   w   w
+D                                 q   q   q   q   R   w   w
+
+R  its prompt is read          q  in the waiting queue
+w  writes one token            x  computed, then thrown away
+.  waits for this pass
+```
+
+- A and B arrive together, so one pass reads both prompts. After that, one pass writes a token for each of them.
+- C joins while A and B are writing. Its prompt is read in two pieces, with a step for A and B in between, so they pause twice for a short time and not once for a long time.
+- D has to wait, because A, B and C hold the three slots. B writes its last token in pass 7. Pass 8 had already started by then, so B's part of it is wasted, and D gets the slot in pass 9.
+
+With one request at a time, D would wait until A, B and C had all finished.
 
 ## The loop
 
-One thread owns the model and the batch. Each turn:
+One thread owns the model and the batch. This is one turn:
 
-1. Drop cancelled requests from the waiting queue.
-2. Admit, if nothing is being prefilled and a slot is free: take waiting requests in order of arrival while they fit the free slots and the prefill budget (rows times the longest prompt; 512 positions, or 128 while other rows are writing) and share the same prefix-cache situation. At least one is always taken.
-3. If something is being prefilled, read and send the decode step that is in flight first.
-4. Prefill: a group runs as one right-padded forward pass; a single prompt over the budget runs one chunk. Prefill covers every prompt token except the last, and only the cache is evaluated, so the output head never runs. A finished prompt's cache is added to the batch as a new row, with its last prompt token as the row's next input.
-5. Decode, one step ahead: start step n+1 on the GPU from step n's tokens (still an `mx.array`, plus the last prompt token of any row that just joined), then read step n's tokens with one `.tolist()` and, for each row, detokenize, check stop strings, EOS, `max_tokens` and cancel, and send the event. Rows that finished leave the batch and the in-flight step.
-6. Sleep on a condition variable only when there is nothing to do.
+```mermaid
+flowchart TB
+    S["Drop cancelled requests,<br/>admit what fits"] --> P{"Anything<br/>in prefill?"}
+    P -->|"yes"| E["Read and send<br/>step n"]
+    E -->|"a group"| G["One padded pass<br/>for all of them"]
+    E -->|"one request"| K["One chunk<br/>of its prompt"]
+    G --> J["Finished prompts<br/>become new rows"]
+    K -->|"last chunk"| J
+    K -->|"more to read"| D
+    J --> D{"Any rows<br/>to decode?"}
+    P -->|"no"| D
+    D -->|"yes"| N["Start step n+1, read and send<br/>step n if not sent yet"]
+    N --> Z["Sleep if there is<br/>nothing to do"]
+    D -->|"no"| Z
+    Z -->|"next turn"| S
+```
+
+Every turn that reads prompt tokens also runs a decode step for the rows in the batch, so a long prompt never stops the running rows for more than one chunk at a time.
+
+- **Admit.** This happens only when nothing is in prefill and a slot is free. Requests are taken in order of arrival while they fit the free slots and the prefill budget (rows times the longest part still to read; 512 positions, or 128 while other rows are writing) and share the same prefix-cache situation. At least one is always taken, so a prompt over the budget is read alone in chunks.
+- **Prefill.** Step n, if one is in flight, is sent first, so a slow pass never holds back tokens that are already computed. Prefill covers every prompt token except the last, and only the cache is evaluated, so the output head never runs. The last prompt token becomes the new row's input for the next decode step.
+- **Decode, one step ahead.** Step n+1 starts from step n's tokens while they are still an `mx.array`, plus the last prompt token of any row that just joined. Then one `.tolist()` reads step n, and each row is detokenized and checked for stop strings, EOS, `max_tokens` and cancel while the GPU works. Rows that finished or were cancelled leave the batch and the step in flight.
+- **Sleep.** The thread waits on a condition variable, and `submit` wakes it.
 
 A step is one forward pass of shape `(rows, 1)` and one sampling graph for all rows (`sampler.sample_batch`: greedy, temperature, top-k, top-p, and top-5 only when a row asked for `debug`). MLX's pool of freed arrays is capped at 1 GB when the engine loads.
+
+## States of a request
+
+```mermaid
+stateDiagram-v2
+    state "In the scheduler" as Held {
+        [*] --> Waiting: submit
+        Waiting --> Prefilling: admitted
+        Prefilling --> Waiting: group no longer fits
+        Prefilling --> Active: prompt read
+        Active --> [*]: stop or length
+    }
+    Held --> Finished: answer complete
+    Held --> Cancelled: client left
+    Held --> Failed: error or shutdown
+```
+
+Waiting, prefilling and active are the scheduler's three lists (`_waiting`, `_prefilling`, `_active`), and `/v1/stats` shows them. A request can be cancelled or fail in any of the three. The way back to waiting is rare and is explained under [Prefix cache](#prefix-cache). A request ends exactly once: with a `DoneEvent` whose `finish_reason` is `stop`, `length` or `cancelled`, or with an `ErrorEvent`. A request that gets 429 never enters the queue, so it has no state here.
 
 ## The batch KV cache
 
@@ -66,19 +170,38 @@ The model's attention code (mlx-lm's Qwen2) touches its cache through three thin
 
 Example with three rows of real lengths 3, 7 and 5 (`.` is padding, `x` a real token):
 
-    row 0   . . . . x x x     left_pad 4, offset 3
-    row 1   x x x x x x x     left_pad 0, offset 7
-    row 2   . . x x x x x     left_pad 2, offset 5
+```text
+row 0   . . . . x x x     left_pad 4, offset 3
+row 1   x x x x x x x     left_pad 0, offset 7
+row 2   . . x x x x x     left_pad 2, offset 5
+```
 
 Adding a row: if it is shorter than the batch, pad it on the left; if longer, pad every existing row on the left by the difference. Removing rows: drop them, then cut off any padding columns that every remaining row now has. `Batch` does this across all 36 layers, building the new arrays first and assigning them only when every layer is done. The new arrays stay lazy and are computed with the next decode step.
 
 ## Group prefill
 
-Requests prefilled together are right-padded to the longest and run on one mlx-lm `KVCache` with batch size K (on a prefix hit, the cached prefix is repeated K times first). The causal mask means a real token never sees the padding after it. Afterwards each row's real columns are cut out into a single-row cache, which `Batch.add_row` left-pads into the running batch like any other join.
+Requests prefilled together are right-padded to the longest and run on one mlx-lm `KVCache` with batch size K (on a [prefix hit](#prefix-cache), it starts with the cached prefix in every row). The causal mask means a real token never sees the padding after it. Afterwards each row's real columns are cut out into a single-row cache, which `Batch.add_row` left-pads into the running batch like any other join.
 
 ## Prefix cache
 
-A thread-safe LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a clone and prefills only the rest. On a miss, a prompt that is read alone stops once at the end of the system prompt and saves the cache there; in a group, that part is copied out of the finished cache, so the entry does not keep the whole group's arrays in memory. Per-row positions are what make a cached entry usable by any row.
+It keeps the KV cache of system prompts, so a system prompt that many requests share is read once. It is a thread-safe LRU, and the key is the tokens of the system message.
+
+```mermaid
+flowchart TB
+    L{"System prompt<br/>in the cache?"}
+    L -->|"hit"| H["Start from a copy,<br/>read only the rest"]
+    L -->|"miss, read alone"| A["Read up to the end of the system prompt,<br/>save, then read the rest"]
+    L -->|"miss, read in a group"| G["Read the whole prompts in one pass,<br/>then cut the system part out"]
+    A --> S[("Saved entry<br/>with its own memory")]
+    G --> S
+    S -->|"not used for 5 minutes"| X["Removed"]
+    S -->|"over 8 entries or 512 MB:<br/>least recently used first"| X
+```
+
+- Both kinds of miss save a copy and not a view, so an entry does not keep a whole group's arrays in memory.
+- On a hit in a group, the cached prefix is repeated once per row. If the entry is removed between admitting the group and reading it, and the full prompts no longer fit the budget, the group goes back to the front of the queue.
+- A request without a system message, or with `use_prefix_cache` false, does not use the cache.
+- Per-row positions in the batch cache are what make a cached entry usable by any row.
 
 ## When a part fails
 
@@ -91,4 +214,6 @@ A thread-safe LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). 
 | One row's own work (text, stop strings, sending) | an error event | the batch goes on |
 | A prefill pass | an error event for the requests in that pass | the running rows go on |
 | The shared decode or sampling step | an error event for every running row | the batch is reset and the loop goes on |
-| Shutdown | an error event with code `shutting_down`, or 503 without streaming | the GPU loop stops at once and does not wait for open requests; new requests get 503 |
+| Shutdown | an error event with code `shutting_down` | the GPU loop stops at once and does not wait for open requests; new requests get 503 |
+
+An error event is part of the stream. Without `stream` the same failure is a 500, or 503 at shutdown.

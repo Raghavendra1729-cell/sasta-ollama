@@ -2,10 +2,12 @@
 
 React + TypeScript + Vite, no libraries beyond React and the Geist fonts. `make ui-build` builds it into `dist/`, and the server serves that on http://127.0.0.1:8000. For hot reload, `make dev` runs the server and Vite on :5173 together.
 
-    npm test          unit and component tests (vitest, jsdom)
-    npx tsc           type check
-    npm run demo-load 8 users, 3 requests each, against the running server
-    npm run record -- --label "batching off, 8 users"   save /v1/stats frames for replay
+```sh
+npm test            # unit and component tests (vitest, jsdom)
+npx tsc             # type check
+npm run demo-load   # 8 users, 3 requests each, against the running server
+npm run record -- --label "batching off, 8 users"   # save /v1/stats frames for replay
+```
 
 ## Pages
 

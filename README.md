@@ -2,7 +2,7 @@
 
 A small LLM server for Apple Silicon that answers several users at once on one GPU, through the same API format as OpenAI. I wrote the serving part myself, to learn what tools like Ollama and vLLM do inside.
 
-It runs `mlx-community/Qwen2.5-3B-Instruct-4bit` with MLX. It needs the Apple GPU, so it runs only on my Mac and there is no public link. With the steps below you can run it on an Apple Silicon Mac. Two things to try:
+It runs `mlx-community/Qwen2.5-3B-Instruct-4bit` with MLX. It needs the Apple GPU, so it runs only on my Mac and there is no public link. Two things to try after [starting it](#run-it):
 
 - **Playground.** Send a prompt, then click a word of the answer to see the five tokens the model weighed at that step.
 - **Load.** Start 4 users and watch their requests join and leave the running batch.
@@ -29,23 +29,22 @@ The numbers move with what else the Mac is doing: on 27 December, with other app
 ## How it works
 
 ```mermaid
-flowchart LR
-    C["Client: UI, openai client or gateway"] -->|"POST /v1/chat/completions"| R["FastAPI route<br/>checks the request"]
-    R -->|"400, 404, 413, 429, 503"| C
+flowchart TB
+    C["Client: UI, openai<br/>client or gateway"] -->|"POST /v1/chat/completions"| R["FastAPI route<br/>checks the request"]
+    R -->|"JSON, SSE stream or error"| C
     R -->|"tokens of the prompt"| Q[("Waiting queue<br/>at most 8")]
+    Q --> A
     subgraph T["One GPU thread, one loop"]
-        A["Admit what fits"] --> P["Prefill<br/>read the prompts"]
+        A["Admit<br/>what fits"] --> P["Prefill<br/>read the prompts"]
         P -->|"new row"| D["Decode<br/>one token for every row"]
         D -->|"next turn"| A
-        X[("Prefix cache<br/>system prompts")] <--> P
-        B[("Batch KV cache<br/>at most 8 rows")] <--> D
+        P <--> X[("Prefix cache<br/>system prompts")]
+        D <--> B[("Batch KV cache<br/>at most 8 rows")]
     end
-    Q --> A
     D -->|"tokens, one queue per request"| R
-    R -->|"JSON or SSE stream"| C
 ```
 
-The route answers bad requests and a full queue before any GPU work. One thread owns the model and repeats one loop: take waiting requests, read their prompts, then write one token for every running request. A long prompt is read in pieces with a decode step in between, so the others keep writing. A request can join or leave the batch while the others are in the middle of their answers.
+The route answers bad requests (400, 404, 413), a full queue (429) and a model that is still loading (503) before any GPU work. One thread owns the model and repeats one loop: take waiting requests, read their prompts, then write one token for every running request. A long prompt is read in pieces with a decode step in between, so the others keep writing. A request can join or leave the batch while the others are in the middle of their answers.
 
 The model code and the tokenizer come from mlx-lm. The loop, the batch KV cache, the prefix cache, the sampling and the API are mine. [docs/DESIGN.md](docs/DESIGN.md) follows one request through the code and says what happens when a part fails.
 
@@ -55,23 +54,29 @@ The model code and the tokenizer come from mlx-lm. The loop, the batch KV cache,
 
 You need an Apple Silicon Mac, Python 3.13 and Node 24. The first start downloads the model (about 1.75 GB).
 
-    make setup    # creates .env and .venv, installs the packages, builds the UI
-    make start    # API and UI on http://127.0.0.1:8000
+```sh
+make setup    # creates .env and .venv, installs the packages, builds the UI
+make start    # API and UI on http://127.0.0.1:8000
+```
 
 Open http://127.0.0.1:8000, or send a request:
 
-    curl -s http://127.0.0.1:8000/v1/chat/completions \
-      -H "Content-Type: application/json" \
-      -d '{"messages":[{"role":"user","content":"In one sentence, what is a KV cache?"}],"max_tokens":60,"temperature":0}'
+```sh
+curl -s http://127.0.0.1:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"messages":[{"role":"user","content":"In one sentence, what is a KV cache?"}],"max_tokens":60,"temperature":0}'
+```
 
 The `openai` Python client works too, with only the base URL changed. Fields I do not support, such as `tools` and JSON mode, get a 400 that names the field ([docs/API.md](docs/API.md)). `make monitoring-up` starts Prometheus and a Grafana dashboard in Docker ([docs/OPERATIONS.md](docs/OPERATIONS.md#prometheus-and-grafana)).
 
 ## Tests
 
-    make lint        # ruff
-    make test        # the engine and the API on a fake model, no GPU
-    make test-gpu    # the real model; stop the server first
-    cd frontend && npm test
+```sh
+make lint        # ruff
+make test        # the engine and the API on a fake model, no GPU
+make test-gpu    # the real model; stop the server first
+cd frontend && npm test
+```
 
 The most important test checks that a request gives the same tokens alone, in a batch, joining midway and next to a cancelled one. CI runs everything except the real-model tests on each push to `main` and each pull request, plus the UI build and dependency audits.
 
@@ -79,9 +84,11 @@ The most important test checks that a request gives the same tokens alone, in a 
 
 | File | What is in it |
 |---|---|
-| [Design](docs/DESIGN.md) | the path of a request, the loop, the batch cache, failures, where the code is |
+| [Design](docs/DESIGN.md) | one request, the running batch, the loop, the caches, failures |
 | [Decisions](docs/DECISIONS.md) | each choice, what I did not pick, and why |
 | [Testing](docs/TESTING.md) | the tests, the load test method and all results |
 | [Incidents](docs/INCIDENTS.md) | what went wrong and what I changed |
 | [Operations](docs/OPERATIONS.md) | settings, connecting my gateway, metrics, logs, what to do when it breaks |
-| [API](docs/API.md), [Requirements](docs/REQUIREMENTS.md), [UI](frontend/README.md) | every field and error, what I set out to build, the pages |
+| [API](docs/API.md) | every field and error |
+| [Requirements](docs/REQUIREMENTS.md) | what I set out to build |
+| [UI](frontend/README.md) | the pages |

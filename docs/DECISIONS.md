@@ -10,8 +10,8 @@ What I used each tool for here.
 - **FastAPI and uvicorn** serve the HTTP API and the built UI from one port. The request body is a Pydantic model, and the fields I refuse are listed next to it in `schemas/chat.py` ([D9](#d9-refuse-what-i-do-not-implement)).
 - **Server-sent events** carry streamed tokens, because that is the format the OpenAI client expects when `stream` is true.
 - **Plain Python threads**: one GPU thread owns the model; I did not use a separate model process because every token would cross a process boundary ([D6](#d6-one-gpu-thread)). Tokenizing runs in a worker thread (`asyncio.to_thread`) because the tokenizer check showed that is safe ([D14](#d14-cheap-checks-before-tokenizing)).
-- **Prometheus text on `/metrics`** gives request, token, queue and memory figures in the format Prometheus reads ([API.md](API.md)).
-- **React, TypeScript and Vite** make the UI, with no libraries beyond React and the Geist fonts. A small Vite plugin reads `bench/results/*.json` at build time so the measured-results panel never holds a number I typed in (frontend/README.md).
+- **Prometheus text on `/metrics`** gives request, token, queue and memory figures in the format Prometheus reads ([OPERATIONS.md](OPERATIONS.md#metrics)).
+- **React, TypeScript and Vite** make the UI, with no libraries beyond React and the Geist fonts. A small Vite plugin reads `bench/results/*.json` at build time so the measured-results panel never holds a number I typed in ([frontend/README.md](../frontend/README.md)).
 - **pytest with a fake model** runs the batching tests on the CPU, so CI needs no weights; the real-model tests are separate and run by hand ([TESTING.md](TESTING.md)). **Vitest** runs the UI's unit and component tests. **ruff** is the linter and formatter for the Python.
 - **`mlx_lm.server`** is what I measure against, because it runs the same model file on the same runtime ([D16](#d16-what-the-benchmark-compares)).
 
@@ -23,9 +23,17 @@ What I used each tool for here.
 
 ## D2. Prefill: requests that arrive together share one forward pass
 
-**Picked.** Each loop turn admits a group: waiting requests in arrival order, while they fit the free batch slots and the prefill budget in token positions (rows times the longest prompt), and while they all miss the prefix cache or all hit the same entry. The group runs as one right-padded forward pass on a plain mlx-lm cache. Padding at the end of a row is never seen by its real tokens under the causal mask. Each row's real columns are then cut out and added to the batch as a new row. A prompt bigger than the budget is prefilled alone, one chunk per turn, with a decode step for the running rows in between. The budget is `PREFILL_CHUNK_SIZE` (512) when nobody is writing and `PREFILL_CHUNK_BUSY` (128) when somebody is, because every running row waits for the pass.
+**Picked.** Each loop turn admits a group: waiting requests in arrival order, while they fit the free batch slots and the prefill budget in token positions (rows times the longest prompt), and while they all miss the prefix cache or all hit the same entry.
 
-**Alternative.** One request per turn, which was the first version: a burst of 8 short prompts became 8 single-row passes, each followed by a decode step, and time to first token grew in a staircase. Putting prefill tokens and decode tokens in the same forward pass under one budget, as vLLM does: it needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do, so it would mean writing my own attention. Batching long prompts together: a long prompt is already compute-bound, so a second one in the same pass makes the first caller wait for both and gains little.
+The group runs as one right-padded forward pass on a plain mlx-lm cache. Padding at the end of a row is never seen by its real tokens under the causal mask. Each row's real columns are then cut out and added to the batch as a new row.
+
+A prompt bigger than the budget is prefilled alone, one chunk per turn, with a decode step for the running rows in between. The budget is `PREFILL_CHUNK_SIZE` (512) when nobody is writing and `PREFILL_CHUNK_BUSY` (128) when somebody is, because every running row waits for the pass.
+
+**Alternatives.**
+
+- One request per turn, which was the first version: a burst of 8 short prompts became 8 single-row passes, each followed by a decode step, and time to first token grew in a staircase.
+- Putting prefill tokens and decode tokens in the same forward pass under one budget, as vLLM does: it needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do, so it would mean writing my own attention.
+- Batching long prompts together: a long prompt is already compute-bound, so a second one in the same pass makes the first caller wait for both and gains little.
 
 **Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. [TESTING.md](TESTING.md) section 4 has the numbers for 512 against 128, and `make join-pause` measures one join on its own.
 

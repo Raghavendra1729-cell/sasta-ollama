@@ -22,14 +22,31 @@ They come from `.env` ([.env.example](../.env.example) has all of them).
 | `MAX_BATCH` | 8 | most requests decoding together |
 | `MAX_QUEUE` | 8 | most requests waiting; more get 429 |
 | `MAX_CONTEXT_TOKENS` | 8192 | longest prompt plus answer |
-| `PREFILL_CHUNK_SIZE` | 512 | prompt positions read per loop turn: requests that arrive together share one pass up to this many (rows times the longest prompt); a longer prompt is read alone in chunks of this size |
-| `PREFILL_CHUNK_BUSY` | 128 | the same limit while other requests are writing, because they wait for each pass. Smaller means shorter pauses for them and a slower first token for the one joining |
+| `PREFILL_CHUNK_SIZE` | 512 | prompt positions read per loop turn |
+| `PREFILL_CHUNK_BUSY` | 128 | the same limit while other requests are writing |
 | `MAX_MESSAGES`, `MAX_MESSAGE_CHARS` | 64, 100000 | cheap size limits checked before tokenizing |
-| `MAX_BODY_BYTES` | 1000000 | bigger bodies get 413: early from `Content-Length`, otherwise once the bytes received pass the limit |
-| `SHARED_SECRET` | empty | when set, every `/v1/*` call and `/metrics` need `X-Shared-Secret` or `Authorization: Bearer` |
-| `HOST`, `PORT` | 127.0.0.1, 8000 | bind address. With any other host, set `SHARED_SECRET` too; the server logs a warning when it is empty |
+| `MAX_BODY_BYTES` | 1000000 | bigger bodies get 413 |
+| `SHARED_SECRET` | empty | when set, every `/v1/*` call and `/metrics` need it |
+| `HOST`, `PORT` | 127.0.0.1, 8000 | bind address |
 
-Memory: about 1.75 GB for the model, at most about 2.4 GB of KV cache with these settings ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)), at most 1 GB of freed arrays that MLX keeps, and up to 512 MB of prefix cache.
+- **Prefill chunks.** Requests that arrive together share one pass up to `PREFILL_CHUNK_SIZE` positions (rows times the longest prompt); a longer prompt is read alone in chunks of this size. The busy limit is smaller because the writing requests wait for each pass. A smaller value means shorter pauses for them and a slower first token for the one joining.
+- **Body size.** The 413 comes early from `Content-Length`, otherwise once the bytes received pass the limit.
+- **Secret.** It is sent as `X-Shared-Secret` or `Authorization: Bearer`. With a `HOST` other than `127.0.0.1` or `localhost`, set it too; the server logs a warning when it is empty.
+- **Memory.** About 1.75 GB for the model, at most about 2.4 GB of KV cache with these settings ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)), at most 1 GB of freed arrays that MLX keeps, and up to 512 MB of prefix cache.
+
+## What connects to the server
+
+```mermaid
+flowchart TB
+    U["Browser or<br/>openai client"] -->|"UI and /v1"| S["Sasta Ollama<br/>127.0.0.1:8000"]
+    G["My gateway, on the<br/>Mac or in Docker"] -->|"chat and /health"| S
+    subgraph K["Docker: make monitoring-up"]
+        F["Grafana<br/>127.0.0.1:3005"] -->|"queries"| P["Prometheus<br/>127.0.0.1:9095"]
+    end
+    P -->|"/metrics every 5 s"| S
+```
+
+Everything here runs on my Mac. The server never calls the gateway or the monitoring, so it works the same when they are stopped. Prometheus fetches the metrics, and Grafana only reads what Prometheus has stored.
 
 ## With my gateway on the same Mac
 
@@ -80,8 +97,10 @@ While the model loads, or if loading failed, `/metrics` answers 200 with only `s
 
 With the server running and Docker open:
 
-    make monitoring-up      # Grafana on http://127.0.0.1:3005, Prometheus on http://127.0.0.1:9095
-    make monitoring-down    # stops both and keeps the stored metrics
+```sh
+make monitoring-up      # Grafana on http://127.0.0.1:3005, Prometheus on http://127.0.0.1:9095
+make monitoring-down    # stops both and keeps the stored metrics
+```
 
 Both come from `monitoring/docker-compose.yml`, listen on `127.0.0.1` only, and use their own project name and ports, so they run next to my gateway's stack. Prometheus reaches the server at `host.docker.internal:8000` every 5 s. Grafana opens without a login, as a viewer; there is no account, so the dashboard is changed in its file. I stop both before a benchmark.
 
@@ -104,20 +123,29 @@ One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file
 
 To follow one request:
 
-    make start | tee /tmp/sasta.log
-    grep req_50a3b5ce0adf /tmp/sasta.log
+```sh
+make start | tee /tmp/sasta.log
+grep req_50a3b5ce0adf /tmp/sasta.log
+```
 
 ## When something breaks
 
 | What you see | What to do |
 |---|---|
-| `/health` says `"status": "error"` | The model failed to load. The reason is in the server log, usually a wrong `MODEL_ID` or no network on the first download. Fix `.env` and restart. |
+| `/health` says `"status": "error"` | The model failed to load. Read the reason in the server log, fix `.env` and restart. |
 | Chat returns 503 for a long time | The model is still loading (first download) or failed; check `/health`. |
-| Many 429s | The queue is full: requests arrive faster than the server reads their prompts, or every slot is busy with a long answer. A sudden burst can fill the queue while slots are still free, because requests wait there until the current turn ends. Send fewer at once, or raise `MAX_QUEUE`. |
+| Many 429s | The queue is full. Send fewer at once, or raise `MAX_QUEUE`. |
 | Answers look like nonsense after an engine change | Run `make test-gpu`; the sanity set and the same-answer tests catch padding and mask mistakes. |
-| Every request in a batch fails at once | The shared step raised and the batch was reset on purpose ([D10](DECISIONS.md#d10-failures-stay-as-small-as-they-can)). The traceback is in the log next to the request ids. |
-| Far fewer tokens per second than in [TESTING.md](TESTING.md) | Something else uses the GPU or the memory bandwidth (another model, a big build, a video). Check Activity Monitor. |
+| Every request in a batch fails at once | The shared step raised. The traceback is in the log next to the request ids. |
+| Far fewer tokens per second than in [TESTING.md](TESTING.md) | Something else uses the GPU or the memory bandwidth. Check Activity Monitor. |
 | The Mac slept during a request | That request fails; the server keeps running. |
+
+More about four of these:
+
+- **Failed load.** The reason is usually a wrong `MODEL_ID` or no network on the first download.
+- **429s.** The queue fills when requests arrive faster than the server reads their prompts, or when every slot is busy with a long answer. A sudden burst can fill it while slots are still free, because requests wait there until the current turn ends.
+- **A whole batch fails.** The batch is reset on purpose ([D10](DECISIONS.md#d10-failures-stay-as-small-as-they-can)).
+- **Slow.** The other program can be another model, a big build or a video.
 
 ## CI
 
