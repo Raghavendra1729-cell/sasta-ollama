@@ -48,8 +48,9 @@ def reasons_to_wait():
         reasons.append("it runs on battery")
     if re.search(r"lowpowermode\s+1", run_command("pmset", "-g")):
         reasons.append("low power mode is on")
-    if heat_level() > 0:
-        reasons.append(f"it is warm (heat level {heat_level()}, normal is 0)")
+    heat = heat_level()
+    if heat > 0:
+        reasons.append(f"it is warm (heat level {heat}, normal is 0)")
     load = os.getloadavg()[0]
     if load > MAX_LOAD:
         reasons.append(f"the load average is {load:.1f}, and the limit is {MAX_LOAD:.0f}")

@@ -68,7 +68,7 @@ join-pause: ## Measure how long one user's stream stops while a second user join
 demo-load: ## Send a short burst of chat requests to the running server so the Load page has something to show
 	cd frontend && npm run demo-load
 
-demo: ## Build the recorded demo (static files, no server needed) and open it on http://localhost:4173
+demo: ## Build the recorded demo (static files, no server needed) and serve it on http://localhost:4173
 	@test -d frontend/node_modules || (cd frontend && npm ci)
 	cd frontend && npm run demo
 

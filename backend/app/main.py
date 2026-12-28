@@ -24,7 +24,7 @@ from app.services.model_host import ModelHost
 
 logger = logging.getLogger("sasta_ollama")
 
-# GPU thread hands the GIL back and forth on every MLX sync; a shorter interval stops it waiting.
+# The GPU thread gives up the GIL on every MLX sync. With a shorter interval it gets it back sooner.
 SWITCH_INTERVAL_S = 0.001
 
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"

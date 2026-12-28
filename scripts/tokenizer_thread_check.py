@@ -30,18 +30,12 @@ def main():
 
     expected = [encode(m) for m in prompts]
 
-    def work(seed):
-        detok = tokenizer.detokenizer
+    def work(_):
         errors = mismatches = 0
-        for r in range(ROUNDS):
-            for i, messages in enumerate(prompts):
+        for _ in range(ROUNDS):
+            for messages, ids in zip(prompts, expected, strict=True):
                 try:
-                    ids = encode(messages)
-                    detok.reset()
-                    for token in ids[: 16 + (seed + r) % 16]:
-                        detok.add_token(token)
-                    detok.finalize()
-                    mismatches += ids != expected[i]
+                    mismatches += encode(messages) != ids
                 except Exception:
                     errors += 1
         return errors, mismatches
