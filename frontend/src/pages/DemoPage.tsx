@@ -7,7 +7,8 @@ import type { Recordings } from '../lib/recordings';
 
 const CODE = 'https://github.com/Raghavendra1729-cell/sasta-ollama';
 
-const servedAfter = (rec: Recording) => `${one(runNumbers(rec).servedMs / 1000)}\u00a0s`;
+const served = (rec: Recording) => runNumbers(rec).servedMs;
+const seconds = (ms: number) => `${one(ms / 1000)}\u00a0s`;
 
 // The UI without a server: everything on this page comes from files that were recorded before.
 export function DemoPage({ runs, answer }: Recordings) {
@@ -52,8 +53,8 @@ function Demo({ runs, answer }: { [K in keyof Recordings]: NonNullable<Recording
       <div className="demo-intro">
         <h1>A small LLM server that answers {on.load.users} people at once on my Mac</h1>
         <p className="lead">
-          With batching, one step of the GPU writes the next token of every answer. The same {on.load.users} users are all served after{' '}
-          {servedAfter(on)} with it and after {servedAfter(off)} without it.
+          With batching, one step of the GPU writes the next token of every answer. That way, {on.load.users} users were all served after{' '}
+          {seconds(served(on))}. One at a time, the same users took {seconds(served(off))}, {one(served(off) / served(on))} times as long.
         </p>
         <p className="recorded-label">
           Recorded on {recordedDay(on)} on a {machineName(on.machine)}. No model is running here.
@@ -64,7 +65,7 @@ function Demo({ runs, answer }: { [K in keyof Recordings]: NonNullable<Recording
         <div className="section-head">
           <h2 id="runs-title">The same users on the same clock</h2>
           <p className="hint">
-            {loadSentence(on.load)} This is one recorded run, the <a href={`${CODE}#what-i-measured`}>benchmark in the README</a> has three for each
+            {loadSentence(on.load)} Every bar is one answer. This is one recorded run, the <a href={`${CODE}#what-i-measured`}>benchmark in the README</a> has three for each
             number of users.
           </p>
           {calm && <p className="hint">Your system asks for less motion, so both runs are shown finished. Move the slider to walk through them.</p>}

@@ -1,3 +1,4 @@
+import { hostname, userInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { fakeAnswer, fakeRun } from './recording.fixture';
 import { loadRecordings, RECORDED } from './recordings';
@@ -37,5 +38,15 @@ describe('the recordings in this repository', () => {
     expect(off.machine).toEqual(on.machine);
     expect(off.model).toBe(on.model);
     for (const run of [on, off]) expect(run.requests).toHaveLength(run.load.users * run.load.requests_per_user);
+  });
+
+  // They are published. make record-demo runs this right after recording, so on the Mac whose names must not be in them.
+  it('say nothing about the Mac except its model, its state and the versions', () => {
+    const known = ['name', 'memory_gb', 'cpu', 'macos', 'power', 'load_average', 'mlx', 'mlx-lm', 'transformers'];
+    for (const file of Object.values(written) as Array<{ machine: object }>) {
+      expect(Object.keys(file.machine)).toEqual(known);
+      const text = JSON.stringify(file);
+      for (const secret of [userInfo().username, hostname(), '/Users/', '/home/', '.local', '@']) expect(text).not.toContain(secret);
+    }
   });
 });

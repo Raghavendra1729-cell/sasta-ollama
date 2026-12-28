@@ -17,7 +17,7 @@ describe('DemoPage', () => {
   it('says what it is, the main result, and that nothing runs here', () => {
     render(<DemoPage {...recorded()} />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('answers 3 people at once');
-    screen.getByText(/The same 3 users are all served after 4\.0 s with it and after 12\.0 s without it\./);
+    screen.getByText(/That way, 3 users were all served after 4\.0 s\. One at a time, the same users took 12\.0 s, 3\.0 times as long\./);
     screen.getByText(/Recorded on 29 December 2026 on a MacBook Air with an Apple M2 and 16 GB\. No model is running here\./);
   });
 

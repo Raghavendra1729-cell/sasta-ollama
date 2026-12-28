@@ -151,10 +151,10 @@ async def record_all():
             server = sasta(batching)
             ask = asker(client, server, tokenizer)
             async with running(server, ask):
+                await wait_until_cool()
                 if batching == "on":
                     answer = await record_answer(client, server.url)
                     files["answer"] = {"format": 1, **about, **answer}
-                await wait_until_cool()
                 requests, frames = await record_run(
                     ask, lambda url=server.url: fetch_stats(client, url), by_user, MAX_TOKENS
                 )
