@@ -21,7 +21,7 @@ from app.main import create_app, exit_if_port_taken
 from app.services.model_host import MODEL_LOAD_FAILED
 from app.services.scheduler import INFERENCE_FAILED
 from tests.fakes import FakeModel, FakeTokenizer
-from tests.helpers import make_engine, wait_until
+from tests.helpers import WAIT_S, make_engine, wait_until
 
 CHAT = {"messages": [{"role": "user", "content": "Hi"}]}
 URL = "/v1/chat/completions"
@@ -509,6 +509,39 @@ def test_oversized_or_too_many_messages_are_400_before_tokenizing():
         assert tokenizer.encode_calls == 0
         assert api.post(URL, json={**CHAT, "max_tokens": 2}).status_code == 200
         assert tokenizer.encode_calls > 0
+
+
+class SlowTokenizer(FakeTokenizer):
+    def __init__(self) -> None:
+        super().__init__()
+        self.busy = threading.Event()
+        self.release = threading.Event()
+
+    def encode(self, text: str) -> list[int]:
+        self.busy.set()
+        self.release.wait(timeout=WAIT_S)
+        self.busy.clear()
+        return super().encode(text)
+
+
+def test_the_server_answers_others_while_it_tokenizes_a_prompt():
+    tokenizer = SlowTokenizer()
+
+    def loader(config):
+        engine = make_engine()
+        engine.tokenizer = tokenizer
+        return engine
+
+    api = TestClient(create_app(loader))
+    with api:
+        ready(api)
+        slow = threading.Thread(target=lambda: api.post(URL, json={**CHAT, "max_tokens": 2}))
+        slow.start()
+        assert tokenizer.busy.wait(timeout=WAIT_S)
+        assert api.get("/health").status_code == 200
+        assert tokenizer.busy.is_set(), "/health had to wait for the tokenizer"
+        tokenizer.release.set()
+        slow.join(timeout=WAIT_S)
 
 
 def test_full_queue_is_refused_without_tokenizing():
