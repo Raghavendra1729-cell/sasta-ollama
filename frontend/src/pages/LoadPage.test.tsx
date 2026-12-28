@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerStats } from '../api/types';
 import { fakeRun } from '../lib/recording.fixture';
 import type { RunPair } from '../lib/recordings';
@@ -8,6 +8,7 @@ import { LoadPage } from './LoadPage';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.localStorage.clear();
 });
 
@@ -41,6 +42,20 @@ describe('LoadPage recorded runs', () => {
     const board = screen.getByText('Batch slots, last 20 seconds').closest('section')!;
     within(board).getByText('Slot 4');
     expect(within(board).queryByText('Slot 5')).toBeNull();
+  });
+});
+
+describe('LoadPage start', () => {
+  it('keeps running after a double click', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    render(page(null));
+    const start = screen.getByRole('button', { name: 'Start' });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    await screen.findByText(/^0 of 6 requests done/);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([false, false]);
+    screen.getByRole('button', { name: 'Stop' });
   });
 });
 
