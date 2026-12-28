@@ -3,9 +3,8 @@ import { frameAt, laneStates, loadSentence, machineName, parseRecording, recorde
 import { fakeRun } from './recording.fixture';
 
 describe('parseRecording', () => {
-  it('accepts a run, also with a failed poll in it', () => {
+  it('accepts a run', () => {
     const run = fakeRun('on');
-    run.frames[3].stats = null;
     expect(parseRecording(run)).toBe(run);
   });
 
@@ -13,7 +12,6 @@ describe('parseRecording', () => {
     ['nothing', null],
     ['another format', { ...fakeRun('on'), format: 1 }],
     ['no frames', { ...fakeRun('on'), frames: [] }],
-    ['a first poll that failed', { ...fakeRun('on'), frames: [{ t: 0, stats: null }, ...fakeRun('on').frames] }],
     ['no requests', { ...fakeRun('on'), requests: [] }],
     ['a request that ends before it was sent', { ...fakeRun('on'), requests: [{ user: 0, sent: 10, first_token: 5, done: 4, tokens: 1 }] }],
     ['frames that go back in time', { ...fakeRun('on'), frames: [...fakeRun('on').frames].reverse() }],
@@ -48,14 +46,6 @@ describe('laneStates', () => {
       ['req_2', 8000, false],
     ]);
     expect(last.lanes).toBe(1);
-  });
-
-  it('holds the lanes when a poll failed', () => {
-    const run = fakeRun('on');
-    run.frames[4].stats = null;
-    const states = laneStates(run);
-    expect(states[4]).toBe(states[3]);
-    expect(states[5].tracks).toHaveLength(3);
   });
 });
 

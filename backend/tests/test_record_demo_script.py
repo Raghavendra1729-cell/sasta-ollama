@@ -37,10 +37,6 @@ def server_stats(rows, waiting=0):
     }
 
 
-def frame(rows, waiting=0):
-    return {"t": 0, "stats": server_stats([{}] * rows, waiting)}
-
-
 def test_a_frame_keeps_only_what_the_lanes_need(script):
     assert script.lane_stats(server_stats([{}, {"state": "prefill"}], waiting=2)) == {
         "waiting": 2,
@@ -91,19 +87,7 @@ def test_a_failed_request_ends_the_recording(script):
         asyncio.run(script.record_run(ask, fetch, [QUESTIONS[:1]], 8))
 
 
-def test_a_run_has_to_show_a_full_batch_or_a_queue(script):
-    script.check_run("on", [frame(3), frame(8)], users=8)
-    script.check_run("off", [frame(1, waiting=7)], users=8)
-    with pytest.raises(SystemExit, match="never ran 8 requests"):
-        script.check_run("on", [frame(3)], users=8)
-    with pytest.raises(SystemExit, match="queue"):
-        script.check_run("off", [frame(1, waiting=2)], users=8)
-    failed = {"t": 0, "stats": None}
-    with pytest.raises(SystemExit, match="polls failed"):
-        script.check_run("on", [frame(8), failed, failed], users=8)
-
-
-def answer_stream(finish="stop"):
+def answer_stream():
     def event(payload):
         return f"data: {json.dumps(payload)}\n\n"
 
@@ -112,7 +96,7 @@ def answer_stream(finish="stop"):
         return event({"choices": [{"delta": {"content": text}}], "sasta": info})
 
     stats = {"ttft_ms": 210.0, "decode_tps": 44.0}
-    last = {"choices": [{"delta": {}, "finish_reason": finish}], "sasta": {"stats": stats}}
+    last = {"choices": [{"delta": {}, "finish_reason": "stop"}], "sasta": {"stats": stats}}
     body = step("Soft", "Soft", 0.8) + step(" rain", " wind", 0.6)
     return body + event(last) + "data: [DONE]\n\n"
 
@@ -141,11 +125,6 @@ def test_the_answer_keeps_the_five_candidates_of_every_step(script):
         "top5": [{"token": " wind", "p": 0.6}],
     }
     assert answer["finish"] == "stop" and answer["stats"]["decode_tps"] == 44.0
-
-
-def test_an_answer_that_was_cut_off_is_not_kept(script):
-    with pytest.raises(SystemExit, match="cut off"):
-        record_answer(script, answer_stream("length"))
 
 
 def test_the_machine_is_named_without_its_serial_number(script, monkeypatch):

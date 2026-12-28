@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = "mlx-community/Qwen2.5-3B-Instruct-4bit"
 
 START_LIMIT_S = 120
-STOP_LIMIT_S = 20
 RETRY_S = 0.5
 
 
@@ -100,8 +99,4 @@ async def running(server, ask):
             yield process
         finally:
             process.terminate()
-            try:
-                process.wait(STOP_LIMIT_S)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            process.wait()

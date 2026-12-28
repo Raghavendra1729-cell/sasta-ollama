@@ -25,7 +25,7 @@ export interface Recording {
   load: { users: number; requests_per_user: number; max_tokens: number };
   interval_ms: number;
   requests: RecordedRequest[];
-  frames: Array<{ t: number; stats: LaneStats | null }>;
+  frames: Array<{ t: number; stats: LaneStats }>;
 }
 
 export interface RunNumbers {
@@ -61,8 +61,8 @@ function isRequest(v: unknown): boolean {
 }
 
 function areFrames(v: unknown): boolean {
-  if (!Array.isArray(v) || !isObj(v[0]) || v[0].stats === null) return false;
-  return v.every((f, i) => isObj(f) && isNum(f.t) && (i === 0 || f.t >= v[i - 1].t) && (f.stats === null || isLaneStats(f.stats)));
+  if (!Array.isArray(v) || v.length === 0) return false;
+  return v.every((f, i) => isObj(f) && isNum(f.t) && (i === 0 || f.t >= v[i - 1].t) && isLaneStats(f.stats));
 }
 
 export function parseRecording(raw: unknown): Recording | null {
@@ -94,11 +94,11 @@ export function runNumbers({ requests }: Recording): RunNumbers {
   };
 }
 
-// The lanes at every frame, so the player can jump to any moment. A failed poll keeps the lanes before it.
+// The lanes at every frame, so the player can jump to any moment.
 export function laneStates(rec: Recording): TimelineState[] {
   let state = emptyTimeline();
   return rec.frames.map(({ t, stats }) => {
-    if (stats) state = advance(state, { t, stats }, Infinity);
+    state = advance(state, { t, stats }, Infinity);
     return state;
   });
 }

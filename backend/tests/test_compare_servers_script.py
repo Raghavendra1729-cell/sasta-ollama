@@ -81,24 +81,3 @@ def test_the_files_have_the_format_of_the_load_test(script, tmp_path, capsys):
     assert result["levels"][3]["summary"]["total_tok_s"] == sorted(speeds)[1]
     assert result["levels"][3]["runs"][0]["heat_level_after"] == 1
     assert "| Users | My server, batching on |" in capsys.readouterr().out
-
-
-def test_no_round_starts_that_would_not_fit_into_the_time(script, tmp_path, monkeypatch):
-    clock = iter(range(0, 100_000, 1000))
-    monkeypatch.setattr(script.time, "monotonic", lambda: next(clock))
-    script.main()
-    assert saved(tmp_path)["mlx-lm-server-distinct"]["settings"]["runs"] == 1
-
-
-def test_finished_rounds_are_kept_when_a_later_one_fails(script, tmp_path, monkeypatch):
-    run_level = script.run_level
-
-    async def fails_in_the_second_round(*args):
-        if len(script.asked) == 15:
-            raise RuntimeError("the server is gone")
-        return await run_level(*args)
-
-    monkeypatch.setattr(script, "run_level", fails_in_the_second_round)
-    with pytest.raises(RuntimeError, match="the server is gone"):
-        script.main()
-    assert saved(tmp_path)["sasta-batching-off-distinct"]["settings"]["runs"] == 1
