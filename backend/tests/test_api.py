@@ -21,7 +21,7 @@ from app.main import create_app, exit_if_port_taken
 from app.services.model_host import MODEL_LOAD_FAILED
 from app.services.scheduler import INFERENCE_FAILED
 from tests.fakes import FakeModel, FakeTokenizer
-from tests.test_scheduler import make_engine, wait_until
+from tests.helpers import make_engine, wait_until
 
 CHAT = {"messages": [{"role": "user", "content": "Hi"}]}
 URL = "/v1/chat/completions"
@@ -576,7 +576,7 @@ import dataclasses, sys
 from app.config import settings
 from app.main import create_app, serve
 from tests.fakes import FakeModel
-from tests.test_scheduler import make_engine
+from tests.helpers import make_engine
 
 model = FakeModel()
 model.delay_s = 0.01

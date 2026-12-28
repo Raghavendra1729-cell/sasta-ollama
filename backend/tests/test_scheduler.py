@@ -8,60 +8,27 @@ import pytest
 from app.config import Settings
 from app.services import engine as engine_module
 from app.services import scheduler as scheduler_module
-from app.services.engine import Engine, Prefill
-from app.services.prefix_cache import PrefixKVCache
-from app.services.sampler import SamplingParams
+from app.services.engine import Prefill
 from app.services.scheduler import (
-    BatchScheduler,
     ContextTooLongError,
     DoneEvent,
     ErrorEvent,
-    GenRequest,
     PromptTooShortError,
     QueueFullError,
     SchedulerShutDownError,
     TokenEvent,
 )
 from tests.fakes import FakeDetokenizer, FakeModel, FakeTokenizer, make_fake_cache
-from tests.helpers import Sink
-
-WAIT_S = 10.0
-
-
-def make_engine(model=None, chunk=512, eos=None, busy_chunk=None) -> Engine:
-    model = model or FakeModel()
-    prefix_cache = PrefixKVCache(max_entries=4, max_memory_mb=16, ttl_seconds=60)
-    return Engine(
-        model,
-        FakeTokenizer(model.vocab, eos),
-        prefix_cache,
-        chunk,
-        busy_chunk,
-        cache_factory=make_fake_cache,
-    )
-
-
-def make_scheduler(engine=None, max_batch=4, max_queue=8, max_context=4096) -> BatchScheduler:
-    return BatchScheduler(
-        engine or make_engine(),
-        max_batch=max_batch,
-        max_queue=max_queue,
-        max_context=max_context,
-    )
-
-
-def prompt(text: str) -> list[int]:
-    return FakeTokenizer().encode(text)
-
-
-def request(text="hello", max_tokens=20, temperature=0.0, stop=None, **kwargs):
-    sink = Sink()
-    params = SamplingParams(temperature=temperature, max_tokens=max_tokens, stop=stop or [])
-    ids = kwargs.pop("ids", None) or prompt(text)
-    prefix_len = kwargs.pop("prefix_len", 0)
-    if prefix_len:
-        kwargs["prefix_key"] = tuple(ids[:prefix_len])
-    return GenRequest(id=text, prompt_ids=ids, params=params, emit=sink, **kwargs), sink
+from tests.helpers import (
+    WAIT_S,
+    make_engine,
+    make_scheduler,
+    manual_scheduler,
+    prompt,
+    request,
+    run_turns,
+    wait_until,
+)
 
 
 def solo(text: str, max_tokens=20, **kwargs) -> list[int]:
@@ -74,15 +41,6 @@ def solo(text: str, max_tokens=20, **kwargs) -> list[int]:
         return sink.tokens
     finally:
         scheduler.shutdown()
-
-
-def wait_until(condition, what="condition") -> None:
-    deadline = time.monotonic() + WAIT_S
-    while time.monotonic() < deadline:
-        if condition():
-            return
-        time.sleep(0.002)
-    raise AssertionError(f"timed out waiting for {what}")
 
 
 PROMPTS = ["ab", "hello world", "the quick brown fox", "x" * 30]
@@ -1249,22 +1207,6 @@ def test_group_prefills_from_scratch_when_the_cached_prefix_expires_meanwhile(
     for suffix, (_, sink) in zip(suffixes, pairs, strict=True):
         assert sink.tokens == reference_ids([*prefix, *suffix], 6)
         assert sink.done.stats["prefix_cache_hit"] is False
-
-
-def manual_scheduler(**kwargs):
-    """A scheduler whose loop thread is stopped, so a test can call _turn() itself."""
-    scheduler = make_scheduler(**kwargs)
-    scheduler.shutdown()
-    scheduler._stopping = False
-    return scheduler
-
-
-def run_turns(scheduler, sinks, limit=200):
-    for _ in range(limit):
-        if all(sink.finished.is_set() for sink in sinks):
-            return
-        scheduler._turn()
-    raise AssertionError("requests did not finish")
 
 
 def test_row_failing_in_its_own_work_fails_only_that_row(scheduler_factory, monkeypatch):
