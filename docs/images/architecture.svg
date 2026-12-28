@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 378" width="830" height="378" role="img" aria-labelledby="title desc">
+  <title id="title">How Sasta Ollama answers one request</title>
+  <desc id="desc">A client, my UI or any OpenAI client, sends a request to one FastAPI process. 1, Check: bad requests stop here. 2, Queue: at most 8 requests wait, the next one gets a 429. Then one GPU thread, which owns the model, repeats one loop. 3, Admit: a request gets in when one of 8 rows is free. 4, Prefill: it reads the prompt, in pieces if it is long, and reuses saved system prompts from the prefix cache. 5, Decode: it writes one token for every running answer, from a batch KV cache with one row per request. The tokens go through one queue per request and reach the client as server-sent events.</desc>
+
+  <style>
+    /* Colours: architecture-dark.svg is this file with only these lines changed. */
+    text { fill: #59636e }
+    .title { fill: #1f2328 }
+    .number { fill: #ffffff }
+    .frame { fill: #f6f8fa; stroke: #d1d9e0 }
+    .box { fill: #ffffff; stroke: #afb8c1 }
+    .call { stroke: #818b98 }
+    .call-tip { fill: #818b98 }
+    .request, .turn { stroke: #2b4acb }
+    .request-tip, .stop { fill: #2b4acb }
+
+    /* Shapes and text */
+    text { font: 400 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif }
+    .title { font-size: 20px; font-weight: 600 }
+    .frame-title { font-size: 15px }
+    .number { font-size: 14px; font-weight: 600; text-anchor: middle }
+    .frame, .box { stroke-width: 1.25 }
+    .call { fill: none; stroke-width: 1.5 }
+    .request { fill: none; stroke-width: 2.5 }
+    .turn { fill: none; stroke-width: 1.5 }
+  </style>
+
+  <defs>
+    <marker id="call-tip" viewBox="0 0 8 8" refX="5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="call-tip" d="M0 0.5 8 4 0 7.5z"/>
+    </marker>
+    <marker id="request-tip" viewBox="0 0 12 12" refX="8" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="request-tip" d="M0 1 12 6 0 11z"/>
+    </marker>
+    <marker id="turn-tip" viewBox="0 0 8 8" refX="5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path class="request-tip" d="M0 0.5 8 4 0 7.5z"/>
+    </marker>
+  </defs>
+
+  <g id="server" transform="translate(34 88)">
+    <rect class="frame" width="762" height="180" rx="10"/>
+    <text x="18" y="28"><tspan class="title frame-title">Sasta Ollama</tspan>, one FastAPI process</text>
+    <text x="314" y="28"><tspan class="title frame-title">GPU thread</tspan>, owns the model and repeats one loop</text>
+  </g>
+
+  <g id="calls">
+    <path class="call" d="M509 230V312" marker-end="url(#call-tip)"/>
+    <path class="call" d="M657 230V312" marker-end="url(#call-tip)"/>
+  </g>
+
+  <g id="request">
+    <path class="turn" d="M770 230Q782 230 782 218V142Q782 130 770 130H345Q333 130 333 142V225" marker-end="url(#turn-tip)"/>
+    <path class="request" d="M15 61V218Q15 230 27 230H803Q815 230 815 218V43Q815 31 803 31H696" marker-end="url(#request-tip)"/>
+    <path class="request" d="M434 31H255" marker-end="url(#request-tip)"/>
+  </g>
+
+  <g id="step-1-check" transform="translate(52 158)">
+    <text class="title">Check</text>
+    <text y="23">bad requests</text>
+    <text y="42">stop here</text>
+    <circle class="stop" cx="13" cy="72" r="14"/>
+    <text class="number" x="13" y="77">1</text>
+  </g>
+  <g id="step-2-queue" transform="translate(200 158)">
+    <text class="title">Queue</text>
+    <text y="23">at most 8 wait,</text>
+    <text y="42">then 429</text>
+    <circle class="stop" cx="13" cy="72" r="14"/>
+    <text class="number" x="13" y="77">2</text>
+  </g>
+  <g id="step-3-admit" transform="translate(348 158)">
+    <text class="title">Admit</text>
+    <text y="23">when one of</text>
+    <text y="42">8 rows is free</text>
+    <circle class="stop" cx="13" cy="72" r="14"/>
+    <text class="number" x="13" y="77">3</text>
+  </g>
+  <g id="step-4-prefill" transform="translate(496 158)">
+    <text class="title">Prefill</text>
+    <text y="23">reads the prompt,</text>
+    <text y="42">in pieces if long</text>
+    <circle class="stop" cx="13" cy="72" r="14"/>
+    <text class="number" x="13" y="77">4</text>
+  </g>
+  <g id="step-5-decode" transform="translate(644 158)">
+    <text class="title">Decode</text>
+    <text y="23">one token for</text>
+    <text y="42">every answer</text>
+    <circle class="stop" cx="13" cy="72" r="14"/>
+    <text class="number" x="13" y="77">5</text>
+  </g>
+
+  <g id="client" transform="translate(1 1)">
+    <rect class="box" width="248" height="60" rx="8"/>
+    <text class="title" x="18" y="27">Client</text>
+    <text x="18" y="48">my UI or any OpenAI client</text>
+  </g>
+  <g id="token-queue" transform="translate(434 1)">
+    <rect class="frame" width="256" height="60" rx="8"/>
+    <text class="title" x="18" y="27">Token queue</text>
+    <text x="18" y="48">one per request, sent as SSE</text>
+  </g>
+  <g id="prefix-cache" transform="translate(350 316)">
+    <rect class="frame" width="214" height="60" rx="8"/>
+    <text class="title" x="18" y="27">Prefix cache</text>
+    <text x="18" y="48">saved system prompts</text>
+  </g>
+  <g id="batch-kv-cache" transform="translate(580 316)">
+    <rect class="frame" width="216" height="60" rx="8"/>
+    <text class="title" x="18" y="27">Batch KV cache</text>
+    <text x="18" y="48">one row per request</text>
+  </g>
+</svg>
