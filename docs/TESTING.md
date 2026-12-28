@@ -48,7 +48,7 @@ In more detail:
 
 The tests set their own environment and never read `.env`, so a developer's settings (for example a `SHARED_SECRET`) do not change the result.
 
-Result on this machine (29 December 2026): 298 passed, 12 deselected (the real-model tests) in about 18 s.
+Result on this machine (29 December 2026): 302 passed, 12 deselected (the real-model tests) in 23 s.
 
 ## 2. Real-model tests (run locally)
 
@@ -73,7 +73,7 @@ These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once per test file and run a
 
 The batch tests also assert that some token was produced with a batch size above 1, so a silent fall back to one-at-a-time would fail.
 
-Result (27 December 2026): 12 passed in 50 s. In an earlier run one prompt had a near-tie flip at step 11 with a gap of 0.0156 ([D11](DECISIONS.md#d11-what-same-answer-means)).
+Result (29 December 2026): 12 passed in 53 s. In an earlier run one prompt had a near-tie flip at step 11 with a gap of 0.0156 ([D11](DECISIONS.md#d11-what-same-answer-means)).
 
 ## 3. Load test
 
@@ -82,7 +82,9 @@ make compare-servers                        # the table in the README, about 30 
 
 make start                                  # or one scenario against a running server
 make loadtest ARGS="--scenario shared-system"
-make loadtest ARGS="--url http://127.0.0.1:8080/v1 --label mlx-lm-server-distinct"
+
+.venv/bin/mlx_lm.server --model mlx-community/Qwen2.5-3B-Instruct-4bit --port 8080
+make loadtest ARGS="--scenario shared-system --url http://127.0.0.1:8080/v1 --label mlx-lm-server-shared-system"
 
 make loadtest-compare                       # one table from every file in bench/results/
 ```
@@ -235,7 +237,7 @@ Result of 15 December 2026 (`bench/results/prefix-check-20261215-053950.json`): 
 cd frontend && npm test
 ```
 
-37 test files, 210 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, the lanes and the numbers that are computed from a recording, the player, the panel with the load test results and the error states. CI runs them after building the UI and the demo.
+37 test files, 209 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, the lanes and the numbers that are computed from a recording, the player, the panel with the load test results and the error states. CI runs them after building the UI and the demo.
 
 After a new recording, `make record-demo` runs a UI test that reads the three files as the page does: the same load on the same machine in both runs, every question answered, and no name of a person or a computer in them.
 
