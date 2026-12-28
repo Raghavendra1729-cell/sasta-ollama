@@ -16,7 +16,7 @@ npm run demo        # build the recorded demo into dist-demo/ and serve it on :4
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../docs/images/playground-dark.png">
-    <img width="830" src="../docs/images/playground.png" alt="The Playground after an answer. The question is why a hash map lookup is fast. The word 'typically' is selected, and the list on the right shows the five candidates of that step: 'uses' with 82.6% and the chosen 'typically' with 11.6% come first.">
+    <img width="830" src="../docs/images/playground.png" alt="The Playground after an answer. The question is why a hash map lookup is fast. The word 'directly' is selected, and the list on the right shows the five candidates of that step: 'accessed' with 37.6% and the chosen 'directly' with 26.3% come first.">
   </picture>
 </p>
 
