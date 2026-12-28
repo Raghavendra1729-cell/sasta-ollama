@@ -88,7 +88,7 @@ export function useChatStream() {
           ...prev,
           running: false,
           finish: 'error',
-          error: { title: 'Server unreachable', detail: 'The request did not reach the server.' },
+          error: { title: 'Server unreachable', detail: 'The connection to the server failed.' },
         }));
       }
     } finally {
