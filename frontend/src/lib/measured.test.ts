@@ -1,7 +1,7 @@
 import committed from 'virtual:bench-summary';
 import { describe, expect, it } from 'vitest';
 import type { BenchLevel, BenchSeries, BenchSummary } from './benchSummary';
-import { comparisonSentence, formatTtft, measuredAtOrBelow, measuredFor, pickComparison, slowedDownNote } from './measured';
+import { comparisonSentence, formatTtft, measuredAtOrBelow, measuredFor, pickComparison } from './measured';
 
 function makeSeries(
   label: string,
@@ -223,36 +223,23 @@ describe('formatting helpers', () => {
     expect(formatTtft(10055)).toBe('10.1 s');
   });
 
-  const compare = (off: BenchLevel[]) =>
-    pickComparison({
+  it('compares at the largest user count', () => {
+    const comparison = pickComparison({
       series: [
         makeSeries('sasta-batching-on', '2026-12-14T20:21:08+05:30', FOUR_LEVELS_ON),
-        makeSeries('sasta-batching-off', '2026-12-14T20:24:21+05:30', off),
+        makeSeries('sasta-batching-off', '2026-12-14T20:24:21+05:30', FOUR_LEVELS_OFF),
       ],
-    })!;
-
-  it('compares at the largest user count when the speed without batching held', () => {
-    const steady = FOUR_LEVELS_OFF.map((l) => ({ ...l, totalTokS: 30 }));
-    expect(comparisonSentence(compare(steady))).toBe(
-      '8 users: 93.2 tok/s with batching and 30.0 without, first token in 339 ms instead of 10.1 s.'
-    );
-    expect(slowedDownNote(compare(steady))).toBeNull();
-  });
-
-  it('leaves out a level where the Mac had slowed down, and says so', () => {
-    expect(comparisonSentence(compare(FOUR_LEVELS_OFF))).toBe(
-      '4 users: 67.9 tok/s with batching and 31.0 without, first token in 244 ms instead of 3.2 s.'
-    );
-    expect(slowedDownNote(compare(FOUR_LEVELS_OFF))).toBe(
-      'The Mac had slowed down by the run with 8 users and batching off, so its bar is lower than it should be.'
+    });
+    expect(comparisonSentence(comparison!)).toBe(
+      '8 users: 93.2 tok/s with batching and 22.2 without, first token in 339 ms instead of 10.1 s.'
     );
   });
 });
 
 describe('the committed result files', () => {
-  it('compare at 4 users, as the README does', () => {
+  it('give the numbers of the README', () => {
     expect(comparisonSentence(pickComparison(committed)!)).toBe(
-      '4 users: 96.5 tok/s with batching and 43.0 without, first token in 635 ms instead of 9.1 s.'
+      '8 users: 156.6 tok/s with batching and 40.8 without, first token in 867 ms instead of 21.1 s.'
     );
   });
 });

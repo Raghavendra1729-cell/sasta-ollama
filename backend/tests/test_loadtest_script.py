@@ -196,6 +196,14 @@ def test_a_level_reports_its_median_run_and_the_spread(loadtest):
     assert level["runs"] == runs
 
 
+def test_the_table_of_saved_results_says_from_which_day_each_is(loadtest, capsys):
+    results = SCRIPT.parents[1] / "bench" / "results"
+    loadtest.compare(sorted(results.glob("sasta-batching-on-distinct-*.json")))
+    header = capsys.readouterr().out.splitlines()[0]
+    assert "sasta-batching-on-distinct 2026-12-15: total tok/s" in header
+    assert "sasta-batching-on-distinct 2026-12-29: total tok/s" in header
+
+
 def test_only_shared_system_puts_a_system_prompt_in_front(loadtest):
     assert loadtest.scenario_messages("shared-system", "q")[0]["role"] == "system"
     for scenario in ("distinct", "long-burst"):

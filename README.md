@@ -4,28 +4,30 @@ A small LLM server for Apple Silicon that answers several users at once on one G
 
 ## What I measured
 
-Tokens per second of all users together, with the median time to first token in brackets. Each user sends 3 different questions one after another, at most 128 tokens each, median of 3 runs. MacBook Air M2, 16 GB, 15 December 2026, with `mlx-community/Qwen2.5-3B-Instruct-4bit`.
+Tokens per second of all users together, with the median time to first token in brackets. Each user sends 3 different questions one after another, at most 128 tokens each. MacBook Air M2, 16 GB, 29 December 2026, with `mlx-community/Qwen2.5-3B-Instruct-4bit`. The three servers took turns, every run started on a cool Mac, and each number is the median of 3 runs.
 
 | Users | My server, batching on | My server, batching off | `mlx_lm.server`, same model file |
 |---|---|---|---|
-| 1 | 43.6 (228 ms) | 43.8 (228 ms) | 38.1 (249 ms) |
-| 2 | 58.8 (411 ms) | 43.4 (3.1 s) | 53.6 (426 ms) |
-| 4 | 96.5 (635 ms) | 43.0 (9.1 s) | 86.8 (786 ms) |
-| 8 | 157.6 (1.5 s) | 30.0 (30.0 s) | 90.7 (3.1 s) |
+| 1 | 40.8 (237 ms) | 41.9 (229 ms) | 37.4 (253 ms) |
+| 2 | 58.5 (401 ms) | 42.5 (3.2 s) | 50.9 (438 ms) |
+| 4 | 95.3 (610 ms) | 42.0 (9.3 s) | 86.9 (774 ms) |
+| 8 | 156.6 (867 ms) | 40.8 (21.1 s) | 130.2 (1.4 s) |
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/chart-dark.svg">
-    <img src="docs/images/chart.svg" alt="Line chart of the table: tokens per second for 1, 2, 4 and 8 users. My server with batching on: 43.6, 58.8, 96.5 and 157.6. With batching off: 43.8, 43.4, 43.0 and 30.0. mlx_lm.server: 38.1, 53.6, 86.8 and 90.7. The last two lines are dashed after 4 users, because the Mac had probably slowed down by then.">
+    <img src="docs/images/chart.svg" alt="Line chart of the table: tokens per second for 1, 2, 4 and 8 users. My server with batching on: 40.8, 58.5, 95.3 and 156.6. With batching off: 41.9, 42.5, 42.0 and 40.8. mlx_lm.server: 37.4, 50.9, 86.9 and 130.2.">
   </picture>
 </p>
 
-- **Batching gives 3.7 times the total speed** of one request at a time, 157.6 against 43.0. That is the batching-off number at 4 users. I do not use the 30.0 at 8 users, because by then the Mac had slowed down: with batching off, the gap between two tokens grew from 21 to 30 ms for the same work.
-- **At 1 to 4 users my server is 10 to 14% faster than `mlx_lm.server`.** The Mac was probably slower during its 8-user run too, so I do not count on that row.
+- **Batching gives 3.7 times the total speed** of one request at a time: 156.6 against 42.5, the best number with batching off.
+- **My server is 9 to 15% faster than `mlx_lm.server`** with 1 to 4 users. With 8 users the table shows 20%, but a part of that is not speed: in each run `mlx_lm.server` refused 1 or 2 of the 24 requests, so its batch was not full to the end. The median time between two tokens was 37.5 ms on mine and 42.7 ms there, which is 14%.
+- **My first test was not fair to `mlx_lm.server`.** On 15 December it got only 90.7 with 8 users, and mine got 157.6. It ran last that day, probably on a warm Mac, so I measured again in turns.
+- **41 of 48 answers are the same, token for token**, with 8 users at once and with one request at a time (temperature 0). The other 7 part where the two tokens were almost equally likely, less than 1 percentage point apart.
 - **A repeated system prompt is read once.** With a prompt of 806 tokens, the first token came after 117 ms instead of 2,397 ms.
-- **Shorter stops when somebody joins.** With 8 users the longest stop in a stream went from 1.7 and 2.0 s to 0.5 and 0.6 s after two changes: new prompts are read in smaller pieces, and MLX keeps less freed memory. In return, somebody who joins with a long prompt waits about 6% longer, and when 8 long prompts arrive at once, the tokens of the running answers come more slowly. The table is from before these changes. The total speed stayed about the same.
+- **Shorter stops when somebody joins.** With 8 users the longest stop in a stream went from 1.7 and 2.0 s to 0.5 and 0.6 s, after I made the server read new prompts in smaller pieces and keep less freed memory. In return, somebody who joins with a long prompt waits about 6% longer.
 
-The numbers move with what else the Mac is doing: on 27 December, with other apps open, 8 users got 126 and 128 tokens per second. The method, the result files and more scenarios are in [docs/TESTING.md](docs/TESTING.md).
+The method, both load tests and all result files are in [docs/TESTING.md](docs/TESTING.md).
 
 ## How it works
 
