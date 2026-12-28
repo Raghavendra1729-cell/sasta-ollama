@@ -2,7 +2,7 @@
 PYTHON := .venv/bin/python
 PYTHON_BIN ?= python3.13
 
-.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check join-pause demo-load demo record-demo monitoring-up monitoring-down
+.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare readme-numbers prefix-check join-pause demo-load demo record-demo monitoring-up monitoring-down
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -53,6 +53,9 @@ loadtest: ## Load test the running server, extra args via ARGS="--scenario long-
 loadtest-compare: ## Compare saved load test results side by side
 	$(PYTHON) scripts/loadtest.py --compare bench/results/*.json
 
+readme-numbers: ## Draw the chart in the README and print its table, from the result files
+	$(PYTHON) scripts/readme_numbers.py
+
 prefix-check: ## Compare cold and warm time to first token with a long shared prompt
 	$(PYTHON) scripts/prefix_cache_check.py
 
@@ -63,10 +66,12 @@ demo-load: ## Send a short burst of chat requests to the running server so the L
 	cd frontend && npm run demo-load
 
 demo: ## Build the recorded demo (static files, no server needed) and open it on http://localhost:4173
+	@test -d frontend/node_modules || (cd frontend && npm ci)
 	cd frontend && npm run demo
 
 record-demo: check-setup ## Record the demo: 8 users with batching on and off, and one answer (needs a quiet Mac)
 	caffeinate -i $(PYTHON) scripts/record_demo.py
+	cd frontend && npx vitest run src/lib/recordings.test.ts
 
 monitoring-up: ## Start Prometheus and Grafana in Docker, for the server on this Mac
 	docker compose -f monitoring/docker-compose.yml up -d --wait
