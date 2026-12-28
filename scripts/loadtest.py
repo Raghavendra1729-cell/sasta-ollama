@@ -518,7 +518,8 @@ def compare(paths):
     results = [r for r in results if r.get("levels")]
     user_counts = sorted({row["users"] for r in results for row in r["levels"]})
     columns = "total tok/s | tok/s per req | TTFT p50 | TTFT max | ITL p50 | ITL max gap |"
-    print("| users |" + "".join(f" {r['label']}: {columns}" for r in results))
+    names = [f"{r['label']} {r['settings']['date'][:10]}" for r in results]
+    print("| users |" + "".join(f" {name}: {columns}" for name in names))
     print("|---|" + "---|" * 6 * len(results))
     for users in user_counts:
         cells = []

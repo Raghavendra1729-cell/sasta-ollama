@@ -1,5 +1,5 @@
-"""The load test of the README on three servers in turns: each of them runs first once, second
-once and last once. In December mlx_lm.server ran last, on a Mac that was probably warm."""
+"""The load test of the README. The three servers take turns, so each of them runs first once,
+second once and last once, and every run starts on a cool Mac."""
 
 import asyncio
 
@@ -19,7 +19,7 @@ from servers import MODEL, ROOT, asker, mlx_lm, running, sasta
 
 SERVERS = (sasta("on"), sasta("off"), mlx_lm())
 USERS = (1, 2, 4, 8)
-OUT = ROOT / "bench" / "results" / "in-turns"
+OUT = ROOT / "bench" / "results"
 
 
 def order(round_no):

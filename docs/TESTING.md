@@ -25,7 +25,8 @@ So a mixed-up row, a wrong position, a bug in one layer, a padding column that i
 | `test_join_pause_script.py` | The join-pause script finds the longest gap |
 | `test_quiet_mac.py`, `test_servers_script.py` | No measuring on battery or on a busy or warm Mac, and every server starts with its default settings |
 | `test_record_demo_script.py`, `test_compare_servers_script.py` | The recorder and the comparison in turns, with servers that answer at once |
-| `test_readme_numbers.py` | The table and the chart in the README are the ones from the result files |
+| `test_same_answers_script.py` | Where two answers part, and how likely the two tokens were |
+| `test_readme_numbers.py` | The tables, the chart and the numbers in the README are the ones from the result files |
 | `test_config_and_schema.py` | Config validation and request schema |
 | `test_sampler.py` | Greedy rows, top-k and top-p keep only the right tokens, top-5 only when asked |
 | `test_stops.py` | Stop strings held back and cut |
@@ -42,7 +43,7 @@ In more detail:
 - **API format.** OpenAI response and chunk shapes, usage chunk, debug fields, stop, request id, Prometheus text.
 - **API refusals.** 400 for every field I do not implement, ignored `user` and `metadata`, 404 for an unknown model, every error status and shape.
 - **API limits.** 429 and size caps before tokenizing, body size limit (header and chunked), shared secret as header or bearer, 503 while loading and at shutdown, and a client that leaves frees its row, with and without `stream`.
-- **Scripts.** The load test says what is wrong when it cannot read the model list. The join-pause script stops when a request failed or the two streams did not overlap. The comparison keeps the rounds it has finished when a later one fails.
+- **Scripts.** The load test says what is wrong when it cannot read the model list. The join-pause script stops when a request failed or the two streams did not overlap.
 - **Monitoring.** Every metric name in the Grafana dashboard and the alerts is exported, prompt-reading passes are counted, and each request logs its start, finish or failure with its id.
 
 The tests set their own environment and never read `.env`, so a developer's settings (for example a `SHARED_SECRET`) do not change the result.
@@ -76,77 +77,78 @@ Result (27 December 2026): 12 passed in 50 s. In an earlier run one prompt had a
 
 ## 3. Load test
 
-All the numbers in this section are from files in `bench/results/`, each named next to the number. I ran each of these once on 15 December 2026, before the two engine changes in section 4, on AC power with nothing else running (the power source is written into every file, from `pmset -g batt`).
-
 ```sh
-make start                                  # BATCHING=on (default)
-make loadtest                               # scenario distinct, users 1, 2, 4, 8
+make compare-servers                        # the table in the README, about 30 minutes
+
+make start                                  # or one scenario against a running server
 make loadtest ARGS="--scenario shared-system"
-make loadtest ARGS="--scenario long-burst"
-
-BATCHING=off make start
-make loadtest
-
-.venv/bin/mlx_lm.server --model mlx-community/Qwen2.5-3B-Instruct-4bit --port 8080 --prompt-cache-size 0
 make loadtest ARGS="--url http://127.0.0.1:8080/v1 --label mlx-lm-server-distinct"
 
 make loadtest-compare                       # one table from every file in bench/results/
 ```
 
-When `SHARED_SECRET` is set, export it in the shell first. The scripts that call a running server send it as `X-Shared-Secret`.
-
-`--url` can be given with or without `/v1`. For `shared-system`, `mlx_lm.server` ran with its default prompt cache, without `--prompt-cache-size 0`.
+When `SHARED_SECRET` is set, export it in the shell first. The scripts that call a running server send it as `X-Shared-Secret`. `--url` can be given with or without `/v1`.
 
 ### Method
 
-`scripts/loadtest.py` runs a closed loop: each user sends streamed requests one after another, with `max_tokens` 128 and temperature 0. One warm-up request is thrown away. Each user count runs 3 times, and the median run is reported with the min-max spread beside it. The label comes from the server: `/v1/stats` says whether batching is on, and a server without it is labelled `openai-server`.
+`scripts/loadtest.py` runs a closed loop: each user sends streamed requests one after another, with `max_tokens` 128 and temperature 0. One warm-up request is thrown away. Each user count runs 3 times, and the median run is reported. The label comes from the server: `/v1/stats` says whether batching is on, and a server without it is labelled `openai-server`.
 
 - **Every request gets its own question.** The questions come from `bench/questions.txt` (240 lines), handed out in order across levels and runs, so no prompt is sent twice in one run and a server cannot answer from a cache of a repeated prompt. The file's hash is in each result.
-- **Scenarios.** `distinct` has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, which is the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,450 tokens at once, one request per user with `max_tokens` 64; it shows how long the last of a burst waits for its first token and how long running rows pause.
+- **Scenarios.** `distinct` (the default) has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, which is the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,450 tokens at once, one request per user with `max_tokens` 64; it shows how long the last of a burst waits for its first token and how long running rows pause.
 - **The other server's prompt cache.** `mlx_lm.server` keeps up to `--prompt-cache-size` conversations (default 10), so a size of 0 keeps nothing. I checked this in its source (`mlx_lm/server.py` and `LRUPromptCache` in `mlx_lm/models/cache.py`, mlx-lm 0.32.2). `distinct` runs it with 0; `shared-system` runs it with the default, since reusing a shared prefix is fair there.
 - **Counting tokens.** Both servers' answers are counted by encoding the returned text with the model's tokenizer. `mlx_lm.server`'s `usage` counts the final stop token and mine does not; each server's own count is kept in the file too.
 - **What it reports.** Total tokens/sec; time to first token as median, min and max, with p95 only at 20 or more requests and p99 only at 100 or more; inter-token gaps between streamed chunks as the client sees them (p50 and the largest gap, which shows when running rows were held up); per-request decode speed; 429s; errors, including error frames inside a stream; and the most active memory seen in `/v1/stats` samples. A request that fails is counted as an error and left out of the time and speed numbers.
 
-### Result files
+### 29 December 2026: the servers in turns
 
-| What | File |
-|---|---|
-| `distinct`, batching on | `sasta-batching-on-distinct-20261215-051416.json` |
-| `distinct`, batching off | `sasta-batching-off-distinct-20261215-052446.json` |
-| `distinct`, `mlx_lm.server` | `mlx-lm-server-distinct-20261215-054519.json` |
-| `shared-system`, batching on | `sasta-batching-on-shared-system-20261215-053152.json` |
-| `shared-system`, `mlx_lm.server` | `mlx-lm-server-shared-system-20261215-054836.json` |
-| `long-burst`, batching on | `sasta-batching-on-long-burst-20261215-053859.json` |
-| `long-burst`, `mlx_lm.server` | `mlx-lm-server-long-burst-20261215-084206.json` |
+This is the table in the README. My Mac has no fan and gets slower when it is warm, so the three servers took turns:
 
-The `distinct` table is in the README. The numbers are read from these files by `make loadtest-compare`.
+- There were three rounds, and each server ran first once, second once and last once.
+- All servers got the same questions, and no server got a question twice.
+- Before every run the script rests for 20 seconds and then waits until macOS reports its normal heat level, 0 (`notifyutil -g com.apple.system.thermalpressurelevel`).
+- It starts only on AC power, at heat level 0, with a load average below 3 and no program that uses more than half a core.
 
-### Results: `shared-system`
+| Users | Measure | Batching on | Batching off | `mlx_lm.server` |
+|---|---|---|---|---|
+| 1 | total tok/s, slowest to fastest run | 40.2 to 41.7 | 41.3 to 44.3 | 34.3 to 37.9 |
+| 1 | median and longest gap between tokens | 22.1, 56 ms | 21.7, 53 ms | 24.5, 50 ms |
+| 4 | total tok/s, slowest to fastest run | 94.1 to 95.6 | 40.2 to 42.0 | 85.7 to 89.3 |
+| 4 | median and longest gap between tokens | 35.1, 412 ms | 21.8, 46 ms | 39.5, 82 ms |
+| 8 | total tok/s, slowest to fastest run | 152.4 to 156.8 | 36.1 to 42.1 | 125.0 to 137.4 |
+| 8 | median and longest gap between tokens | 37.5, 417 ms | 22.1, 63 ms | 42.7, 1436 ms |
 
-The same 200-token system prompt in front of every question, batching on against `mlx_lm.server` with its default prompt cache:
+- **Refused requests.** With 8 users `mlx_lm.server` refused 2, 2 and 1 of the 24 requests (`ConnectError`). It was always the first request of a user, when all 8 connect at the same moment. That server uses Python's `ThreadingHTTPServer`, whose queue for new connections holds 5. A user whose first request is refused sends only 2, so the batch is smaller at the end and the total speed drops. That is why the README also gives the time between two tokens.
+- **Heat.** A run with batching off and 8 users takes more than 70 seconds, and after each of the three the Mac was at heat level 2. So I compare batching with the best number of batching off, 42.5 tok/s. All other runs ended at level 0 or 1.
 
-| Users | Sasta tok/s (TTFT p50 ms) | `mlx_lm.server` tok/s (TTFT p50 ms) |
+Files: [batching on](../bench/results/sasta-batching-on-distinct-20261229-041510.json), [batching off](../bench/results/sasta-batching-off-distinct-20261229-041510.json), [mlx_lm.server](../bench/results/mlx-lm-server-distinct-20261229-041510.json).
+
+### 15 December 2026: one server after the other
+
+My first test, before the two engine changes in section 4, on AC power with nothing else running:
+
+| Users | My server, batching on | My server, batching off | `mlx_lm.server`, same model file |
+|---|---|---|---|
+| 1 | 43.6 (228 ms) | 43.8 (228 ms) | 38.1 (249 ms) |
+| 2 | 58.8 (411 ms) | 43.4 (3.1 s) | 53.6 (426 ms) |
+| 4 | 96.5 (635 ms) | 43.0 (9.1 s) | 86.8 (786 ms) |
+| 8 | 157.6 (1.5 s) | 30.0 (30.0 s) | 90.7 (3.1 s) |
+
+The 30.0 and the 90.7 are too low. With batching off, the median gap between tokens grew from 21 ms at 4 users to 30 ms at 8, for the same work. `mlx_lm.server` ran last and had a gap of 63 ms at 8 users, against 45 ms in the `shared-system` test below. The Mac was probably warm by then, but I did not record the heat.
+
+Files: [batching on](../bench/results/sasta-batching-on-distinct-20261215-051416.json), [batching off](../bench/results/sasta-batching-off-distinct-20261215-052446.json), [mlx_lm.server](../bench/results/mlx-lm-server-distinct-20261215-054519.json).
+
+**`shared-system`:** the same 200-token system prompt in front of every question, batching on against `mlx_lm.server` with its default prompt cache. Total tok/s, with the median time to first token in brackets:
+
+| Users | My server | `mlx_lm.server` |
 |---|---|---|
-| 1 | 39.8 (147) | 36.0 (173) |
-| 2 | 46.8 (275) | 42.3 (402) |
-| 4 | 68.7 (304) | 60.0 (385) |
-| 8 | 113.8 (323) | 99.6 (570) |
+| 1 | 39.8 (147 ms) | 36.0 (173 ms) |
+| 2 | 46.8 (275 ms) | 42.3 (402 ms) |
+| 4 | 68.7 (304 ms) | 60.0 (385 ms) |
+| 8 | 113.8 (323 ms) | 99.6 (570 ms) |
 
-Files: [Sasta](../bench/results/sasta-batching-on-shared-system-20261215-053152.json), [mlx_lm.server](../bench/results/mlx-lm-server-shared-system-20261215-054836.json).
+With 8 users `mlx_lm.server` refused 1 or 2 of the 24 requests in each run here too. Files: [my server](../bench/results/sasta-batching-on-shared-system-20261215-053152.json), [mlx_lm.server](../bench/results/mlx-lm-server-shared-system-20261215-054836.json).
 
-### More figures from the same files
-
-- **Against `mlx_lm.server`.** My total tokens/sec is higher at every user count in `distinct` and `shared-system` (1.7x and 1.14x at 8 users), and my median time to first token is lower, by only 21 and 15 ms at 1 and 2 users in `distinct`.
-- **Memory.** The most active memory in the `/v1/stats` samples was 1.77 to 2.33 GB in the `distinct` and `shared-system` files and 2.76 to 3.08 GB in `long-burst`. `mlx_lm.server` has no figure because the endpoint is mine.
-- **Spread at 8 users in `distinct`** (min to max of 3 runs, total tok/s): batching on 136.8 to 161.2, batching off 22.7 to 30.1, `mlx_lm.server` 89.5 to 97.6.
-- **Longest gap between two streamed chunks** (ms, median run), users 1, 2, 4, 8 in `distinct`: batching on 31, 237, 793, 1357; batching off 29, 43, 42, 62; `mlx_lm.server` 27, 71, 86, 2857.
-- **Errors.** None from my server in any run, and no 429s anywhere. `mlx_lm.server` had `ConnectError` on 1 or 2 of 24 requests in 4 of its 6 runs at 8 users (`distinct` run 3, `shared-system` runs 1 to 3).
-- **Batching off at 8 users.** The work per request is the same at every level, but the median gap between tokens was 21 ms at 4 users and 30 ms at 8. The 8-user runs come last and this Mac has no fan, so heat is the likely reason. That is why I compare batching with the 43.0 tok/s of batching off at 4 users and not with the 30.0 at 8 (runs 22.7, 30.0, 30.1). The same heat may have slowed `mlx_lm.server` at 8 users in `distinct`, where its median gap was 63 ms against 45 ms in `shared-system`, so the rows for 1 to 4 users are the safer comparison.
-- **Batching on at 8 users** gives 157.6 tok/s against 43.6 for one user, 3.6x.
-
-### Results: `long-burst`
-
-Median run of 3, about three hours apart. Read it with one difference in mind: the script then put the 204-token system prompt in front of these prompts too, and my server had it cached while `mlx_lm.server` ran with its prompt cache off, so my server could skip up to 7.8% of each prompt. The script now sends the system prompt only in `shared-system`.
+**`long-burst`:** median run of 3. The script then put the 204-token system prompt in front of these prompts too, and my server had it cached while `mlx_lm.server` ran with its prompt cache off, so my server could skip up to 7.8% of each prompt. The script now sends the system prompt only in `shared-system`.
 
 | Measure | 5 users, mine | 5 users, `mlx_lm.server` | 8 users, mine | 8 users, `mlx_lm.server` |
 |---|---|---|---|---|
@@ -155,9 +157,9 @@ Median run of 3, about three hours apart. Read it with one difference in mind: t
 | longest time to first token | 34.6 s | 37.6 s | 85.3 s | 54.1 s |
 | longest gap between chunks | 1480 ms | 74 ms | 2570 ms | 92 ms |
 
-My longest gap in any of these runs was 7084 ms (8 users, run 2).
+My longest gap in any of these runs was 7084 ms (8 users, run 2). `mlx_lm.server` refused 3 of its 24 requests at 8 users, and they are left out of its numbers.
 
-`mlx_lm.server` had errors here: `ConnectError` on 1 of 8 requests in run 1 and 2 of 8 in run 3 at 8 users (3 of 24); none at 5 users, and none from my server. Failed requests are left out of its numbers, so its median time to first token at 8 users comes from 6 requests in the median run.
+Files: [my server](../bench/results/sasta-batching-on-long-burst-20261215-053859.json), [mlx_lm.server](../bench/results/mlx-lm-server-long-burst-20261215-084206.json).
 
 ## 4. Before and after two engine changes
 
@@ -203,20 +205,15 @@ What I read from this:
 
 The usual gap between tokens was 21 to 23 ms in all four. So the change helps when the new prompt is long, and the user who sends it waits about 6% longer.
 
-## 5. The three servers in turns
+## 5. Does batching change the answers?
 
 ```sh
-make compare-servers
+make same-answers
 ```
 
-On 15 December the three servers ran one after the other, so the last one had the warmest Mac. This script repeats the `distinct` test with the servers in turns: three rounds, and each server runs first once, second once and last once.
+The script asks 48 questions from `bench/questions.txt` at temperature 0, with at most 128 tokens each: once with batching off, one at a time, and once with batching on and 8 users at the same time. Then it compares the answers token by token. For each answer that differs it writes down where the two part, and how likely the model found the two tokens there.
 
-- Before every run it rests for 20 seconds and then waits until macOS reports its normal heat level, 0 (`notifyutil -g com.apple.system.thermalpressurelevel`). The level after the run is in the file.
-- All servers get the same questions, and no server gets a question twice.
-- It starts only on AC power, at heat level 0, with a load average below 3 and no program that uses more than half a core.
-- It starts no round that would take it past 45 minutes, and it keeps the finished rounds when a later one fails.
-
-The files have the same format and go to `bench/results/in-turns/`.
+Result of 29 December 2026 (`bench/results/same-answers-20261229-042844.json`): 41 of 48 answers are the same. The other 7 part where the two tokens were at most 0.8 percentage points apart. A flip like that is possible because a batch has other shapes and padding: the GPU adds the same numbers in another order, and float16 rounds the sum a little differently ([D11](DECISIONS.md#d11-what-same-answer-means)). After that token the two answers go on with different words.
 
 ## 6. Prefix cache check
 
@@ -240,6 +237,6 @@ cd frontend && npm test
 
 37 test files, 210 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, the lanes and the numbers that are computed from a recording, the player, the panel with the load test results and the error states. CI runs them after building the UI and the demo.
 
-`make record-demo` checks a new recording twice. The script stops when a request failed or the batch or the queue was never full. Then a UI test reads the three files as the page does: the same load on the same machine in both runs, and every question answered.
+After a new recording, `make record-demo` runs a UI test that reads the three files as the page does: the same load on the same machine in both runs, every question answered, and no name of a person or a computer in them.
 
 The Checks page holds live checks that call the real server.

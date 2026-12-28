@@ -7,9 +7,14 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "bench" / "results"
 IMAGES = ROOT / "docs" / "images"
 
-# The load test of 15 December 2026: batching on, batching off, mlx_lm.server. Named and not
-# searched for, so a newer file never replaces it by accident.
-DECEMBER = (
+# Batching on, batching off, mlx_lm.server. The files are named and not searched for, so a newer
+# one never changes the README by accident.
+IN_TURNS = (
+    "sasta-batching-on-distinct-20261229-041510.json",
+    "sasta-batching-off-distinct-20261229-041510.json",
+    "mlx-lm-server-distinct-20261229-041510.json",
+)
+ONE_AFTER_THE_OTHER = (
     "sasta-batching-on-distinct-20261215-051416.json",
     "sasta-batching-off-distinct-20261215-052446.json",
     "mlx-lm-server-distinct-20261215-054519.json",
@@ -40,7 +45,6 @@ FONT = (
     '400 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, '
     "sans-serif"
 )
-SLOWED_NOTE = "Dashed: the Mac had probably slowed down by then. It has no fan."
 LEFT, STEP, BOTTOM, TOP, HIGHEST = 60, 180, 300, 40, 160
 
 
@@ -68,16 +72,11 @@ def height(tok_s):
     return round(BOTTOM - tok_s / HIGHEST * (BOTTOM - TOP), 1)
 
 
-def line(name, label, speeds, slowed):
-    """One server: a line, a dot for each number of users, and its name at the right end. The last
-    piece is dashed when the Mac had slowed down by then."""
+def line(name, label, speeds):
+    """One server: a line, a dot for each number of users, and its name at the right end."""
     points = [(LEFT + i * STEP, height(speed)) for i, speed in enumerate(speeds)]
-    solid = points[:-1] if slowed else points
-    parts = [f'<path class="{name}" d="M{" L".join(f"{x} {y}" for x, y in solid)}"/>']
     x, y = points[-1]
-    if slowed:
-        before = points[-2]
-        parts.append(f'<path class="{name} dashed" d="M{before[0]} {before[1]} L{x} {y}"/>')
+    parts = [f'<path class="{name}" d="M{" L".join(f"{px} {py}" for px, py in points)}"/>']
     parts += [f'<circle class="{name}" cx="{px}" cy="{py}" r="5"/>' for px, py in points]
     parts.append(f'<text class="title" x="{x + 18}" y="{y + 3}">{speeds[-1]:.1f}</text>')
     parts.append(f'<text x="{x + 18}" y="{y + 23}">{label}</text>')
@@ -98,18 +97,17 @@ def chart(results, color):
         f"{count} {'user' if count == 1 else 'users'}</text>"
         for i, count in enumerate(users)
     )
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 356"
-  width="830" height="356" role="img" aria-labelledby="title">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 334"
+  width="830" height="334" role="img" aria-labelledby="title">
   <title id="title">Tokens per second by number of users, for three servers</title>
   <style>
     text {{ fill: {color["text"]}; font: {FONT} }}
     .title {{ fill: {color["title"]}; font-size: 20px; font-weight: 600 }}
     .scale {{ text-anchor: end }}
-    .users, .value {{ text-anchor: middle }}
+    .users {{ text-anchor: middle }}
     path {{ fill: none; stroke-width: 2.5; stroke-linejoin: round }}
     circle {{ stroke: {color["background"]}; stroke-width: 2 }}
     .grid {{ stroke: {color["grid"]}; stroke-width: 1 }}
-    .dashed {{ stroke-dasharray: 5 5 }}
     path.on {{ stroke: {color["on"]} }}
     circle.on {{ fill: {color["on"]} }}
     path.off {{ stroke: {color["off"]} }}
@@ -120,17 +118,15 @@ def chart(results, color):
   <text x="0" y="16">Tokens per second, all users together</text>
   {grid}
   {names}
-  {line("other", "mlx_lm.server", other, slowed=True)}
-  {line("off", "my server, batching off", off, slowed=True)}
-  {line("on", "my server, batching on", on, slowed=False)}
-  <text class="value" x="{LEFT + 2 * STEP}" y="{height(off[2]) - 12}">{off[2]:.1f}</text>
-  <text x="{LEFT - 16}" y="350">{SLOWED_NOTE}</text>
+  {line("other", "mlx_lm.server", other)}
+  {line("off", "my server, batching off", off)}
+  {line("on", "my server, batching on", on)}
 </svg>
 """
 
 
 def main():
-    results = read(DECEMBER)
+    results = read(IN_TURNS)
     for name, color in COLORS.items():
         (IMAGES / name).write_text(chart(results, color))
         print(f"wrote {(IMAGES / name).relative_to(ROOT)}")

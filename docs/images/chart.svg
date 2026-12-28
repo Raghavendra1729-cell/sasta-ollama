@@ -1,15 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 356"
-  width="830" height="356" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 334"
+  width="830" height="334" role="img" aria-labelledby="title">
   <title id="title">Tokens per second by number of users, for three servers</title>
   <style>
     text { fill: #59636e; font: 400 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif }
     .title { fill: #1f2328; font-size: 20px; font-weight: 600 }
     .scale { text-anchor: end }
-    .users, .value { text-anchor: middle }
+    .users { text-anchor: middle }
     path { fill: none; stroke-width: 2.5; stroke-linejoin: round }
     circle { stroke: #ffffff; stroke-width: 2 }
     .grid { stroke: #d1d9e0; stroke-width: 1 }
-    .dashed { stroke-dasharray: 5 5 }
     path.on { stroke: #2b4acb }
     circle.on { fill: #2b4acb }
     path.off { stroke: #59636e }
@@ -27,29 +26,25 @@
   <text class="users" x="240" y="326">2 users</text>
   <text class="users" x="420" y="326">4 users</text>
   <text class="users" x="600" y="326">8 users</text>
-  <path class="other" d="M60 238.1 L240 212.8 L420 158.9"/>
-  <path class="other dashed" d="M420 158.9 L600 152.6"/>
-  <circle class="other" cx="60" cy="238.1" r="5"/>
-  <circle class="other" cx="240" cy="212.8" r="5"/>
-  <circle class="other" cx="420" cy="158.9" r="5"/>
-  <circle class="other" cx="600" cy="152.6" r="5"/>
-  <text class="title" x="618" y="155.6">90.7</text>
-  <text x="618" y="175.6">mlx_lm.server</text>
-  <path class="off" d="M60 228.8 L240 229.4 L420 230.1"/>
-  <path class="off dashed" d="M420 230.1 L600 251.3"/>
-  <circle class="off" cx="60" cy="228.8" r="5"/>
-  <circle class="off" cx="240" cy="229.4" r="5"/>
-  <circle class="off" cx="420" cy="230.1" r="5"/>
-  <circle class="off" cx="600" cy="251.3" r="5"/>
-  <text class="title" x="618" y="254.3">30.0</text>
-  <text x="618" y="274.3">my server, batching off</text>
-  <path class="on" d="M60 229.2 L240 204.5 L420 143.1 L600 43.9"/>
-  <circle class="on" cx="60" cy="229.2" r="5"/>
-  <circle class="on" cx="240" cy="204.5" r="5"/>
-  <circle class="on" cx="420" cy="143.1" r="5"/>
-  <circle class="on" cx="600" cy="43.9" r="5"/>
-  <text class="title" x="618" y="46.9">157.6</text>
-  <text x="618" y="66.9">my server, batching on</text>
-  <text class="value" x="420" y="218.1">43.0</text>
-  <text x="44" y="350">Dashed: the Mac had probably slowed down by then. It has no fan.</text>
+  <path class="other" d="M60 239.2 L240 217.3 L420 158.7 L600 88.5"/>
+  <circle class="other" cx="60" cy="239.2" r="5"/>
+  <circle class="other" cx="240" cy="217.3" r="5"/>
+  <circle class="other" cx="420" cy="158.7" r="5"/>
+  <circle class="other" cx="600" cy="88.5" r="5"/>
+  <text class="title" x="618" y="91.5">130.2</text>
+  <text x="618" y="111.5">mlx_lm.server</text>
+  <path class="off" d="M60 232.0 L240 231.0 L420 231.7 L600 233.7"/>
+  <circle class="off" cx="60" cy="232.0" r="5"/>
+  <circle class="off" cx="240" cy="231.0" r="5"/>
+  <circle class="off" cx="420" cy="231.7" r="5"/>
+  <circle class="off" cx="600" cy="233.7" r="5"/>
+  <text class="title" x="618" y="236.7">40.8</text>
+  <text x="618" y="256.7">my server, batching off</text>
+  <path class="on" d="M60 233.8 L240 205.0 L420 145.2 L600 45.6"/>
+  <circle class="on" cx="60" cy="233.8" r="5"/>
+  <circle class="on" cx="240" cy="205.0" r="5"/>
+  <circle class="on" cx="420" cy="145.2" r="5"/>
+  <circle class="on" cx="600" cy="45.6" r="5"/>
+  <text class="title" x="618" y="48.6">156.6</text>
+  <text x="618" y="68.6">my server, batching on</text>
 </svg>

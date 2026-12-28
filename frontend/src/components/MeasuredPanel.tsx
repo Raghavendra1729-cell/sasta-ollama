@@ -1,5 +1,5 @@
 import { int, one } from '../lib/format';
-import { comparisonSentence, formatTtft, slowedDownNote, type MeasuredComparison } from '../lib/measured';
+import { comparisonSentence, formatTtft, type MeasuredComparison } from '../lib/measured';
 
 const day = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : date);
 
@@ -29,7 +29,6 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
   const used = [c.on, c.off, ...(c.reference ? [c.reference] : [])];
   const newest = used.reduce((a, b) => ((Date.parse(b.date) || 0) > (Date.parse(a.date) || 0) ? b : a)).date;
   const sentence = comparisonSentence(c);
-  const note = slowedDownNote(c);
   const machine = c.on.machine;
 
   const bar = (kind: string, name: string, tokS: number | undefined) =>
@@ -68,8 +67,6 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
           </ul>
         </div>
       ))}
-
-      {note && <p className="measured-foot">{note}</p>}
 
       <h3 className="measured-sub">First token time, median</h3>
       <table className="measured-ttft">
