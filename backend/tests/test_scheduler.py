@@ -1318,7 +1318,7 @@ def test_stats_report_cache_memory_and_row_timestamps(scheduler_factory):
     wait_until(lambda: len(sink.tokens) >= 2, "request to decode")
     stats = scheduler.stats()
     row = stats["rows"][0]
-    assert isinstance(stats["cache_memory_gb"], float)
+    assert isinstance(stats["buffer_pool_gb"], float)
     assert row["admitted_at"] <= row["first_token_at"] <= time.time()
     req.cancel.set()
     sink.wait()

@@ -187,7 +187,7 @@ For the UI and the load test. The main fields:
 | `rows` | one entry per active or prefilling request, see below |
 | `total_tokens_per_sec` | tokens emitted in the last 2 s |
 | `memory_gb` | MLX active memory now |
-| `cache_memory_gb` | MLX buffer cache now |
+| `buffer_pool_gb` | freed arrays that MLX keeps for reuse |
 | `totals` | `requests`, `completed`, `rejected_429`, `cancelled`, `errors`, `tokens_generated` |
 | `avg_ttft_ms`, `avg_decode_tps` | averages over the last 50 completed requests |
 | `prefix_cache` | `entries`, `memory_mb`, `hits`, `misses`, `hit_rate`, ... |

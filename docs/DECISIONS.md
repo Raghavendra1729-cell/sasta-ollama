@@ -63,9 +63,9 @@ A prompt bigger than the budget is prefilled alone, one chunk per turn, with a d
 
 ## D7. Limits: wait for a slot, 429 for a full queue
 
-**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GB ([INCIDENTS.md](INCIDENTS.md), "Freed memory grew to 9 GB in a burst of long prompts"). `/v1/stats` shows both active and cache memory.
+**Picked.** A request waits in the queue for a free batch slot. Only a full queue (`MAX_QUEUE` waiting) gets 429 with `Retry-After: 2`. Memory is bounded by the settings rather than checked at run time: KV costs 36,864 bytes per token (36 layers, keys and values, 2 heads of 128, float16), so `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 is at most about 2.4 GB on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GiB, which is 1.07 GB ([INCIDENTS.md](INCIDENTS.md), "Freed memory grew to 9 GB in a burst of long prompts"). `/v1/stats` shows the active memory and the size of this pool.
 
-**Alternative.** The earlier memory check, which paused admission above a `MEMORY_LIMIT_GB`: with the default limit and these sizes it could never fire, and it ignored the buffer cache and other processes, so it looked like protection without being any.
+**Alternative.** The earlier memory check, which paused admission above a `MEMORY_LIMIT_GB`: with the default limit and these sizes it could never fire, and it ignored the freed arrays and other processes, so it looked like protection without being any.
 
 ## D8. Prefix cache for system prompts only
 

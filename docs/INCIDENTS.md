@@ -52,7 +52,7 @@ Real problems I hit while building, what I saw, what caused it, and the fix.
 
 ## Freed memory grew to 9 GB in a burst of long prompts
 
-**Seen.** With 8 prompts of about 2,300 tokens at once, the running answers stopped for 1.6 and 2.7 s in two runs, and longer in some earlier ones. `cache_memory_gb` in `/v1/stats` went up to 9.0 and 9.6 GB on a 16 GB Mac, next to about 3 GB of active memory, and it stayed there after the burst.
+**Seen.** With 8 prompts of about 2,300 tokens at once, the running answers stopped for 1.6 and 2.7 s in two runs, and longer in some earlier ones. `/v1/stats` showed up to 9.0 and 9.6 GB of freed memory on a 16 GB Mac, next to about 3 GB of active memory, and it stayed there after the burst.
 
 **Cause.** MLX keeps freed arrays so it can reuse them. While a prompt is read the KV arrays grow in steps, so each freed array has a size the next step cannot use, and the pool only gets bigger. I cleared it every 256 decode steps, which does not help while prompts are being read. A pool this big can also make the Mac swap.
 
