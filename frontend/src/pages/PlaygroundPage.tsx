@@ -2,12 +2,14 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { promptPlaceholder } from '../lib/keyboard';
 import type { ChatMessage, Sampling } from '../api/types';
 import { InfoTip } from '../components/InfoTip';
+import { NotReady } from '../components/NotReady';
 import { NumberField } from '../components/NumberField';
 import { RequestFacts } from '../components/RequestFacts';
 import { StepList } from '../components/StepList';
 import { TokenProse } from '../components/TokenProse';
 import { useCountdown } from '../hooks/useCountdown';
 import { useChatStream } from '../hooks/useChatStream';
+import type { ServerStatus } from '../hooks/useServerStats';
 import { approxTokens, int } from '../lib/format';
 import { prefersReducedMotion } from '../lib/motion';
 import { PLAYGROUND_SYSTEM_PRESETS, QUICK_PROMPTS } from '../lib/presets';
@@ -20,7 +22,8 @@ const INITIAL: Sampling = {
   use_prefix_cache: true,
 };
 
-export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: boolean }) {
+export const PlaygroundPage = memo(function PlaygroundPage({ status }: { status: ServerStatus }) {
+  const ready = status === 'ready';
   const { run, start, stop, clear } = useChatStream();
   const [system, setSystem] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -38,7 +41,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
   const presetId = PLAYGROUND_SYSTEM_PRESETS.find((p) => p.content === system)?.id ?? 'custom';
   const retryIn = useCountdown(run.error?.status === 429 ? Number(run.error.retryAfter) || 2 : 0, run.error);
   const [placeholder] = useState(promptPlaceholder);
-  const fresh = run.steps.length === 0 && !run.running && run.error === null && run.finish === null;
+  const fresh = run.steps.length === 0 && !run.running;
   const canClear = !run.running && (run.steps.length > 0 || run.error !== null);
 
   const generate = () => {
@@ -118,7 +121,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
             <button type="button" className="btn" onClick={() => { clear(); setSelected(null); }} disabled={!canClear}>
               Clear
             </button>
-            {!ready && <span className="note-warn">Waiting for the model to be ready.</span>}
+            <NotReady status={status}>The model is not ready.</NotReady>
           </div>
 
           <details className="settings">
@@ -142,7 +145,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
                   onChange={(e) => setConfig({ ...config, use_prefix_cache: e.target.checked })}
                 />
                 <label htmlFor="pg-cache">Prefix cache</label>
-                <InfoTip label="Prefix cache" text="Reuses the stored work for a prompt start the server has already seen, so the first token arrives sooner." />
+                <InfoTip label="Prefix cache" text="Reuses the stored work for a system prompt the server has already read, so the first token arrives sooner." />
               </div>
               <div className="check">
                 <input
@@ -155,7 +158,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
                 <label htmlFor="pg-alts">Show alternatives</label>
                 <InfoTip
                   label="Show alternatives"
-                  text="Asks the server for the top 5 candidates at each step. This puts the request on a slower path, so turn it off when measuring speed."
+                  text="Asks the server for the top 5 candidates at each step. That is extra work for all running requests, so turn it off when measuring speed."
                 />
               </div>
             </div>

@@ -1,4 +1,5 @@
 import { memo, useCallback, useRef, useState } from 'react';
+import { NotReady } from '../components/NotReady';
 import { BoundsCheck } from '../components/checks/BoundsCheck';
 import { LatencyCheck } from '../components/checks/LatencyCheck';
 import { MultiTurnCheck } from '../components/checks/MultiTurnCheck';
@@ -6,10 +7,12 @@ import { PrefixCacheCheck } from '../components/checks/PrefixCacheCheck';
 import { ResilienceCheck } from '../components/checks/ResilienceCheck';
 import { SamplingCheck } from '../components/checks/SamplingCheck';
 import type { Suite, CheckStatus } from '../hooks/useLiveCheck';
+import type { ServerStatus } from '../hooks/useServerStats';
 
 const ORDER = ['prefix', 'latency', 'sampling', 'multiturn', 'bounds', 'resilience'];
 
-export const ChecksPage = memo(function ChecksPage({ ready }: { ready: boolean }) {
+export const ChecksPage = memo(function ChecksPage({ status }: { status: ServerStatus }) {
+  const ready = status === 'ready';
   const [statuses, setStatuses] = useState<Record<string, CheckStatus>>({});
   const [busy, setBusy] = useState(false);
   const [resetKey, setResetKey] = useState(0);
@@ -62,7 +65,7 @@ export const ChecksPage = memo(function ChecksPage({ ready }: { ready: boolean }
           </button>
         </div>
       </div>
-      {!ready && <p className="note-warn">Checks need a ready model.</p>}
+      <NotReady status={status}>The model is not ready, so the checks cannot run.</NotReady>
       <div className="test-stack">
         <PrefixCacheCheck suite={suite} />
         <LatencyCheck suite={suite} />

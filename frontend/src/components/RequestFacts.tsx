@@ -4,11 +4,10 @@ import type { RequestStats } from '../api/types';
 import { int, ms, one, two } from '../lib/format';
 import { InfoTip } from './InfoTip';
 
-const FINISH_TEXT: Record<Finish, { alone: string; inline: string }> = {
+const FINISH_TEXT: Record<Exclude<Finish, 'error'>, { alone: string; inline: string }> = {
   stop: { alone: 'Model finished', inline: 'model finished' },
   length: { alone: 'Hit max tokens', inline: 'hit max tokens' },
   stopped: { alone: 'Stopped by you', inline: 'stopped by you' },
-  error: { alone: 'Error', inline: 'error' },
 };
 
 interface RequestFactsProps {
@@ -19,6 +18,7 @@ interface RequestFactsProps {
 
 export function RequestFacts({ stats, finish, running }: RequestFactsProps) {
   if (running) return <p className="facts">Streaming</p>;
+  if (finish === 'error') return null; // the message above the output says what happened
   if (!stats) return finish ? <p className="facts">{FINISH_TEXT[finish].alone}</p> : null;
 
   const facts = [
@@ -30,7 +30,7 @@ export function RequestFacts({ stats, finish, running }: RequestFactsProps) {
     <>
       p95 gap {ms(stats.p95_itl_ms)}
     </>,
-    <>{stats.prefix_cache_hit ? `prefix cache hit, ${int(stats.cached_prefix_tokens)} tokens` : 'prefix cache miss'}</>,
+    ...(stats.prefix_cache_hit ? [<>prefix cache hit, {int(stats.cached_prefix_tokens)} tokens</>] : []),
     <>
       {int(stats.decode_tokens)} tokens{finish ? `, ${FINISH_TEXT[finish].inline}` : ''}
     </>,

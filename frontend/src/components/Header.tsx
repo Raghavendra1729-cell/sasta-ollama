@@ -49,7 +49,7 @@ export const Header = memo(function Header({ view, onSelect, status, model: mode
     <header className="header">
       <div className="header-row">
         <div className="brand" translate="no">
-          <span className="brand-name">Sasta Ollama</span>
+          <h1 className="brand-name">Sasta Ollama</h1>
           <span className="brand-model" title={modelId ?? undefined}>
             <span className={`dot dot-${status}`} aria-hidden="true" />
             <span className="brand-model-name">{model || (status === 'connecting' ? '' : 'no model')}</span>
