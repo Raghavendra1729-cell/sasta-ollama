@@ -5,7 +5,7 @@ from pathlib import Path
 
 from app.services.prometheus import render_metrics
 from tests.fakes import FakeModel
-from tests.test_scheduler import make_engine, manual_scheduler, request, run_turns
+from tests.helpers import make_engine, manual_scheduler, request, run_turns
 
 MONITORING = Path(__file__).resolve().parents[2] / "monitoring"
 METRIC = re.compile(r"sasta_[a-z_]+")

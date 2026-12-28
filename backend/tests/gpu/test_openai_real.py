@@ -1,13 +1,9 @@
-import socket
-import threading
-import time
-
 import openai
 import pytest
-import uvicorn
 
 from app.config import settings
 from app.main import create_app
+from tests.helpers import running_server
 
 pytestmark = pytest.mark.gpu
 
@@ -16,23 +12,8 @@ MESSAGES = [{"role": "user", "content": "Name one planet."}]
 
 @pytest.fixture(scope="module")
 def client():
-    app = create_app()
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, access_log=False)
-    )
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 300
-    while not (server.started and app.state.host.scheduler):
-        assert not app.state.host.error, app.state.host.error
-        assert time.monotonic() < deadline, "model did not load"
-        time.sleep(0.2)
-    yield openai.OpenAI(base_url=f"http://127.0.0.1:{port}/v1", api_key="unused", timeout=120)
-    server.should_exit = True
-    thread.join(timeout=30)
+    with running_server(create_app(), load_timeout_s=300) as url:
+        yield openai.OpenAI(base_url=f"{url}/v1", api_key="unused", timeout=120)
 
 
 def test_non_stream(client):
