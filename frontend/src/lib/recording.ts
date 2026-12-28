@@ -1,63 +1,120 @@
-import type { ServerStats } from '../api/types';
-import type { BoardStats } from './timeline';
+import { percentile } from './format';
+import { advance, emptyTimeline, type LaneStats, type TimelineState } from './timeline';
 
-const KEPT = [
-  'active',
-  'waiting',
-  'prefilling',
-  'max_batch',
-  'max_queue',
-  'rows',
-  'total_tokens_per_sec',
-  'totals',
-  'ttft_histogram',
-  'batching',
-] as const;
+// Times are milliseconds since the first question of the run was sent.
+export interface RecordedRequest {
+  user: number;
+  sent: number;
+  first_token: number;
+  done: number;
+  tokens: number;
+}
 
-export type TrimmedStats = BoardStats;
+export interface Machine {
+  name: string;
+  cpu: string;
+  memory_gb: number;
+}
 
 export interface Recording {
-  format: 1;
-  label: string;
+  format: 2;
+  batching: 'on' | 'off';
   recorded_at: string;
-  source: string;
+  machine: Machine;
+  model: string;
+  load: { users: number; requests_per_user: number; max_tokens: number };
   interval_ms: number;
-  frames: Array<{ t: number; stats: TrimmedStats | null }>;
+  requests: RecordedRequest[];
+  frames: Array<{ t: number; stats: LaneStats | null }>;
 }
 
-export function trimStats(stats: ServerStats): TrimmedStats {
-  return Object.fromEntries(KEPT.map((k) => [k, stats[k]])) as TrimmedStats;
+export interface RunNumbers {
+  servedMs: number;
+  tokensPerSecond: number;
+  firstTokenMs: number;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+export const hasNumbers = (v: Record<string, unknown>, keys: string[]) => keys.every((k) => isNum(v[k]));
 
-function validStats(v: unknown): boolean {
+export function isMachine(v: unknown): v is Machine {
+  return isObj(v) && typeof v.name === 'string' && typeof v.cpu === 'string' && isNum(v.memory_gb);
+}
+
+function isLaneStats(v: unknown): boolean {
   return (
     isObj(v) &&
-    ['active', 'waiting', 'max_batch', 'max_queue', 'total_tokens_per_sec'].every((k) => isNum(v[k])) &&
+    hasNumbers(v, ['waiting', 'max_batch', 'max_queue']) &&
+    (v.batching === 'on' || v.batching === 'off') &&
     Array.isArray(v.rows) &&
+    v.rows.every((r) => isObj(r) && typeof r.id === 'string' && isNum(r.generated)) &&
     isObj(v.totals) &&
-    isObj(v.ttft_histogram) &&
-    (v.batching === 'on' || v.batching === 'off')
+    isNum(v.totals.rejected_429)
   );
 }
 
-export function parseRecording(raw: unknown): Recording | null {
-  if (!isObj(raw) || raw.format !== 1) return null;
-  if (typeof raw.label !== 'string' || typeof raw.recorded_at !== 'string' || typeof raw.source !== 'string') return null;
-  if (!isNum(raw.interval_ms) || !Array.isArray(raw.frames) || raw.frames.length === 0) return null;
-  let last = -Infinity;
-  for (const f of raw.frames) {
-    if (!isObj(f) || !isNum(f.t) || (f.stats !== null && !validStats(f.stats))) return null;
-    if ((f.t as number) < last) return null;
-    last = f.t as number;
-  }
-  return raw as unknown as Recording;
+function isRequest(v: unknown): boolean {
+  if (!isObj(v) || !hasNumbers(v, ['user', 'sent', 'first_token', 'done', 'tokens'])) return false;
+  const { sent, first_token, done } = v as unknown as RecordedRequest;
+  return sent <= first_token && first_token <= done;
 }
 
-// Shown as written in recorded_at, not converted to the viewer's time zone.
-export function recordedDate(rec: Recording): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(rec.recorded_at);
-  return m ? `${m[1]} ${m[2]}` : rec.recorded_at;
+function areFrames(v: unknown): boolean {
+  if (!Array.isArray(v) || !isObj(v[0]) || v[0].stats === null) return false;
+  return v.every((f, i) => isObj(f) && isNum(f.t) && (i === 0 || f.t >= v[i - 1].t) && (f.stats === null || isLaneStats(f.stats)));
 }
+
+export function parseRecording(raw: unknown): Recording | null {
+  const ok =
+    isObj(raw) &&
+    raw.format === 2 &&
+    (raw.batching === 'on' || raw.batching === 'off') &&
+    typeof raw.recorded_at === 'string' &&
+    typeof raw.model === 'string' &&
+    isMachine(raw.machine) &&
+    isObj(raw.load) &&
+    hasNumbers(raw.load, ['users', 'requests_per_user', 'max_tokens']) &&
+    isNum(raw.interval_ms) &&
+    Array.isArray(raw.requests) &&
+    raw.requests.length > 0 &&
+    raw.requests.every(isRequest) &&
+    areFrames(raw.frames);
+  return ok ? (raw as unknown as Recording) : null;
+}
+
+// The same definitions as in scripts/loadtest.py.
+export function runNumbers({ requests }: Recording): RunNumbers {
+  const servedMs = Math.max(...requests.map((r) => r.done)) - Math.min(...requests.map((r) => r.sent));
+  const tokens = requests.reduce((sum, r) => sum + r.tokens, 0);
+  return {
+    servedMs,
+    tokensPerSecond: tokens / (servedMs / 1000),
+    firstTokenMs: percentile(requests.map((r) => r.first_token - r.sent), 50) ?? 0,
+  };
+}
+
+// The lanes at every frame, so the player can jump to any moment. A failed poll keeps the lanes before it.
+export function laneStates(rec: Recording): TimelineState[] {
+  let state = emptyTimeline();
+  return rec.frames.map(({ t, stats }) => {
+    if (stats) state = advance(state, { t, stats }, Infinity);
+    return state;
+  });
+}
+
+export function frameAt(frames: Recording['frames'], at: number): number {
+  const next = frames.findIndex((f) => f.t > at);
+  return next < 0 ? frames.length - 1 : Math.max(0, next - 1);
+}
+
+// The day as written in the file, not converted to the time zone of the viewer.
+export function recordedDay({ recorded_at }: { recorded_at: string }): string {
+  const day = new Date(`${recorded_at.slice(0, 10)}T00:00:00Z`);
+  return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+export const machineName = (m: Machine) => `${m.name} with an ${m.cpu} and ${m.memory_gb} GB`;
+
+export const loadSentence = ({ users, requests_per_user: each, max_tokens }: Recording['load']) =>
+  `${users} users ask ${each} ${each === 1 ? 'question' : 'questions'} each, with at most ${max_tokens} tokens per answer.`;

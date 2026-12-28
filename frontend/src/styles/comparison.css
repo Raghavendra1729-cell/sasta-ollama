@@ -1,0 +1,160 @@
+/* Two recorded runs on one time axis, so the lengths can be compared by eye. */
+.comparison {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px;
+  background: var(--n-50);
+  border: 1px solid var(--n-200);
+  border-radius: var(--r-panel);
+}
+
+.comparison .tl-legend {
+  margin: -8px 0 0;
+}
+
+/* The shape of the run counts here. Token counts and faded bars belong to the live view. */
+.comparison .tl-count {
+  display: none;
+}
+
+.comparison .tl-done {
+  opacity: 1;
+}
+
+.player {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: var(--t-sm);
+  line-height: var(--lh-sm);
+}
+
+/* Play and Pause are the same button, so the row must not move when the word changes. */
+.player-toggle {
+  min-width: 76px;
+}
+
+.player-time {
+  flex: 1 1 200px;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.player-clock {
+  min-width: 14ch;
+  text-align: right;
+}
+
+.run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  font-size: var(--t-sm);
+  line-height: var(--lh-sm);
+}
+
+.run-head h3 {
+  font-size: var(--t-md);
+  line-height: var(--lh-md);
+}
+
+.run-queue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.run-state {
+  min-width: 15ch;
+  text-align: right;
+  color: var(--n-700);
+}
+
+.run-state.is-done {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.run-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 48px;
+  margin: 0;
+}
+
+.run-numbers div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.run-numbers dt {
+  color: var(--n-600);
+  font-size: var(--t-sm);
+  line-height: var(--lh-sm);
+}
+
+.run-numbers dd {
+  min-width: 3em;
+  margin: 0;
+  font-size: var(--t-xl);
+  line-height: var(--lh-xl);
+  font-weight: 600;
+}
+
+@media (max-width: 800px) {
+  .comparison {
+    padding: 12px;
+  }
+
+  .player-time {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .player-clock {
+    margin-left: auto;
+  }
+
+  .player .muted {
+    order: 2;
+  }
+
+  /* The name takes a line of its own, the queue and the progress share the next one. */
+  .run-head .muted {
+    flex: 1 0 50%;
+  }
+
+  .run-queue {
+    margin-left: 0;
+  }
+
+  .run-state {
+    margin-left: auto;
+  }
+
+  .run-numbers {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .run-numbers div {
+    justify-content: space-between;
+  }
+
+  .run-numbers dd {
+    min-width: 0;
+    font-size: var(--t-lg);
+    line-height: var(--lh-lg);
+  }
+}

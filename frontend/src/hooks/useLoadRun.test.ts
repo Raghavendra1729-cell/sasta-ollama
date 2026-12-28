@@ -25,7 +25,7 @@ function hangingFetch() {
 }
 
 describe('useLoadRun', () => {
-  it('is not running after Stop while several requests are in flight', async () => {
+  it('is stopped, not finished, after Stop while several requests are in flight', async () => {
     const fetchMock = hangingFetch();
     vi.stubGlobal('fetch', fetchMock);
     const onFinished = vi.fn();
@@ -41,7 +41,7 @@ describe('useLoadRun', () => {
       await run;
       await new Promise((r) => setTimeout(r, 100));
     });
-    expect(result.current.progress.running).toBe(false);
+    expect(result.current.progress).toMatchObject({ running: false, stopped: true });
     expect(onFinished).not.toHaveBeenCalled();
   });
 });

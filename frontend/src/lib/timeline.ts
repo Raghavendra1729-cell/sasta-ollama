@@ -1,4 +1,4 @@
-import type { ServerStats } from '../api/types';
+import type { ServerStats, StatsRow } from '../api/types';
 
 export interface Track {
   id: string;
@@ -20,17 +20,14 @@ export interface TimelineState {
   batching: 'on' | 'off' | null;
 }
 
-export type BoardStats = Pick<
-  ServerStats,
-  'active' | 'waiting' | 'prefilling' | 'max_batch' | 'max_queue' | 'rows' | 'total_tokens_per_sec' | 'totals' | 'ttft_histogram' | 'batching'
->;
+// What the lanes are drawn from. A recording keeps only this part of /v1/stats.
+export interface LaneStats extends Pick<ServerStats, 'waiting' | 'max_batch' | 'max_queue' | 'batching'> {
+  rows: Array<Pick<StatsRow, 'id' | 'generated' | 'state'>>;
+  totals: Pick<ServerStats['totals'], 'rejected_429'>;
+}
 
 export interface Snapshot {
   t: number;
-  stats: BoardStats | null;
-}
-
-export interface LiveSnapshot extends Snapshot {
   stats: ServerStats | null;
 }
 
@@ -53,7 +50,7 @@ function countRejected(state: TimelineState, counter: number): Pick<TimelineStat
   return { rejectedBase: state.rejectedBase, rejected: counter - state.rejectedBase };
 }
 
-export function advance(state: TimelineState, snap: Snapshot, windowMs = WINDOW_MS): TimelineState {
+export function advance(state: TimelineState, snap: { t: number; stats: LaneStats | null }, windowMs = WINDOW_MS): TimelineState {
   const { t, stats } = snap;
   if (!stats) return emptyTimeline();
 

@@ -1,48 +1,82 @@
 import { describe, expect, it } from 'vitest';
-import type { ServerStats } from '../api/types';
-import { parseRecording, recordedDate, trimStats } from './recording';
-
-const full = {
-  active: 1, waiting: 2, prefilling: false, max_batch: 4, max_queue: 8,
-  rows: [{ id: 'a', generated: 3, max_tokens: 128 }], total_tokens_per_sec: 31.2,
-  memory_gb: 9, memory_bytes: 9e9, avg_ttft_ms: 5, avg_decode_tps: 7,
-  totals: { requests: 1, completed: 0, rejected_429: 0, cancelled: 0, errors: 0, tokens_generated: 3 },
-  ttft_histogram: { le: [0.5], cumulative_counts: [1], count: 1, sum_s: 0.3 },
-  batching: 'off',
-  prefix_cache: { entries: 0, max_entries: 0, memory_mb: 0, max_memory_mb: 0, hits: 0, misses: 0, evictions: 0, hit_rate: 0 },
-} as ServerStats;
-
-const rec = (frames: unknown[], over: object = {}) => ({
-  format: 1, label: 'x', recorded_at: '2026-12-15T10:00:00+05:30', source: 's', interval_ms: 250, frames, ...over,
-});
-
-describe('trimStats', () => {
-  it('keeps only the fields the timeline and headline use', () => {
-    const t = trimStats(full);
-    expect(Object.keys(t).sort()).toEqual(
-      ['active', 'batching', 'max_batch', 'max_queue', 'prefilling', 'rows', 'total_tokens_per_sec', 'totals', 'ttft_histogram', 'waiting']
-    );
-  });
-});
+import { frameAt, laneStates, loadSentence, machineName, parseRecording, recordedDay, runNumbers } from './recording';
+import { fakeRun } from './recording.fixture';
 
 describe('parseRecording', () => {
-  it('accepts a valid recording with a failed poll', () => {
-    expect(parseRecording(rec([{ t: 0, stats: trimStats(full) }, { t: 251, stats: null }]))).not.toBeNull();
+  it('accepts a run, also with a failed poll in it', () => {
+    const run = fakeRun('on');
+    run.frames[3].stats = null;
+    expect(parseRecording(run)).toBe(run);
   });
 
-  it('rejects other formats, empty frames, unsorted frames and malformed stats', () => {
-    expect(parseRecording(rec([{ t: 0, stats: null }], { format: 2 }))).toBeNull();
-    expect(parseRecording(rec([]))).toBeNull();
-    expect(parseRecording(rec([{ t: 300, stats: null }, { t: 100, stats: null }]))).toBeNull();
-    expect(parseRecording(rec([{ t: 0, stats: { active: 1 } }]))).toBeNull();
-    expect(parseRecording(rec([{ t: 0, stats: null }], { label: 4 }))).toBeNull();
-    expect(parseRecording(null)).toBeNull();
+  it.each([
+    ['nothing', null],
+    ['another format', { ...fakeRun('on'), format: 1 }],
+    ['no frames', { ...fakeRun('on'), frames: [] }],
+    ['a first poll that failed', { ...fakeRun('on'), frames: [{ t: 0, stats: null }, ...fakeRun('on').frames] }],
+    ['no requests', { ...fakeRun('on'), requests: [] }],
+    ['a request that ends before it was sent', { ...fakeRun('on'), requests: [{ user: 0, sent: 10, first_token: 5, done: 4, tokens: 1 }] }],
+    ['frames that go back in time', { ...fakeRun('on'), frames: [...fakeRun('on').frames].reverse() }],
+    ['stats without rows', { ...fakeRun('on'), frames: [{ t: 0, stats: { waiting: 0, max_batch: 1, max_queue: 1, batching: 'on' } }] }],
+    ['no machine', { ...fakeRun('on'), machine: 'mine' }],
+    ['no load', { ...fakeRun('on'), load: { users: 3 } }],
+  ])('refuses %s', (_name, raw) => {
+    expect(parseRecording(raw)).toBeNull();
   });
 });
 
-describe('recordedDate', () => {
-  it('shows the date and time as written, whatever the offset', () => {
-    expect(recordedDate(rec([{ t: 0, stats: null }]) as never)).toBe('2026-12-15 10:00');
-    expect(recordedDate({ recorded_at: '2026-12-15T23:30:00-08:00' } as never)).toBe('2026-12-15 23:30');
+describe('runNumbers', () => {
+  it('counts from the first question sent to the last answer finished', () => {
+    expect(runNumbers(fakeRun('on'))).toEqual({ servedMs: 4000, tokensPerSecond: 75, firstTokenMs: 300 });
+    expect(runNumbers(fakeRun('off'))).toEqual({ servedMs: 12000, tokensPerSecond: 25, firstTokenMs: 4200 });
+  });
+
+  it('measures the wait for the first token from when that request was sent', () => {
+    const run = fakeRun('on');
+    run.requests = run.requests.map((r) => ({ ...r, sent: 100 }));
+    expect(runNumbers(run)).toMatchObject({ servedMs: 3900, firstTokenMs: 200 });
+  });
+});
+
+describe('laneStates', () => {
+  it('keeps every request of the run, however long ago it ended', () => {
+    const run = fakeRun('off');
+    const last = laneStates(run)[run.frames.length - 1];
+    expect(last.tracks.map((t) => [t.id, t.firstSeen, t.live])).toEqual([
+      ['req_0', 0, false],
+      ['req_1', 4000, false],
+      ['req_2', 8000, false],
+    ]);
+    expect(last.lanes).toBe(1);
+  });
+
+  it('holds the lanes when a poll failed', () => {
+    const run = fakeRun('on');
+    run.frames[4].stats = null;
+    const states = laneStates(run);
+    expect(states[4]).toBe(states[3]);
+    expect(states[5].tracks).toHaveLength(3);
+  });
+});
+
+describe('frameAt', () => {
+  it('gives the last frame that is not in the future', () => {
+    const { frames } = fakeRun('on');
+    expect([0, 249, 250, 999_999].map((t) => frameAt(frames, t))).toEqual([0, 0, 1, frames.length - 1]);
+  });
+});
+
+describe('labels', () => {
+  it('writes the day as it was where the run was recorded', () => {
+    expect(recordedDay({ recorded_at: '2026-12-29T23:30:00-08:00' })).toBe('29 December 2026');
+  });
+
+  it('names the machine', () => {
+    expect(machineName(fakeRun('on').machine)).toBe('MacBook Air with an Apple M2 and 16 GB');
+  });
+
+  it('describes the load', () => {
+    expect(loadSentence({ users: 8, requests_per_user: 3, max_tokens: 128 })).toBe('8 users ask 3 questions each, with at most 128 tokens per answer.');
+    expect(loadSentence(fakeRun('on').load)).toContain('1 question each');
   });
 });

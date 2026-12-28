@@ -170,6 +170,11 @@
   fill: var(--n-0);
 }
 
+.tl-now {
+  stroke: var(--n-700);
+  stroke-width: 1;
+}
+
 .timeline-idle {
   margin: 8px 0 0;
   min-height: 36px;
@@ -242,8 +247,7 @@
   }
 }
 
-.runner,
-.recorded {
+.runner {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -307,19 +311,6 @@
 .runs-scroll {
   max-width: 100%;
   overflow-x: auto;
-}
-
-.load-side {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-
-.recorded-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .recorded-label {
