@@ -2,8 +2,6 @@ import type { FinishReason, RequestStats, StepInfo, StreamChunk, Usage } from '.
 
 export interface StreamHandlers {
   onContent?: (text: string, info: Partial<StepInfo> | undefined) => void;
-  onFinish?: (reason: FinishReason | null, stats: RequestStats | undefined) => void;
-  onUsage?: (usage: Usage) => void;
 }
 
 export interface StreamEnd {
@@ -47,12 +45,8 @@ export function createSseParser(handlers: StreamHandlers): SseParser {
     if (choice?.finish_reason) {
       end.reason = choice.finish_reason;
       end.stats = chunk.sasta?.stats;
-      handlers.onFinish?.(end.reason, end.stats);
     }
-    if (chunk.usage) {
-      end.usage = chunk.usage;
-      handlers.onUsage?.(chunk.usage);
-    }
+    if (chunk.usage) end.usage = chunk.usage;
     return false;
   };
 
