@@ -42,6 +42,14 @@ Real problems I hit while building, what I saw, what caused it, and the fix.
 
 **Fix.** Every request in a run now uses a different question from `bench/questions.txt`, `mlx_lm.server` runs with its prompt cache off for those runs, and both servers' tokens are counted the same way, by encoding the returned text with the model's tokenizer ([TESTING.md](TESTING.md)). I deleted all results from the first method and reran everything.
 
+## My load test flattered my own server
+
+**Seen.** On 15 December my server reached 157.6 tokens per second with 8 users and `mlx_lm.server` 90.7. That is 1.7 times as fast, but with 1 to 4 users it was only 10 to 14% faster. In the same test the median gap between tokens with batching off grew from 21 ms at 4 users to 30 ms at 8, for the same work.
+
+**Cause.** The servers ran one after the other and `mlx_lm.server` came last, on a laptop without a fan. The Mac was probably warm by then, but I did not record the heat.
+
+**Fix.** `make compare-servers` lets the servers take turns, and before every run it waits until macOS reports its normal heat level. `mlx_lm.server` then reached 130.2 with 8 users ([TESTING.md](TESTING.md#3-load-test)).
+
 ## A join test flipped one token
 
 **Seen.** After the decode loop was pipelined, the real-model test where a request joins after 20 tokens failed: the joining request differed from its solo run at step 11.
