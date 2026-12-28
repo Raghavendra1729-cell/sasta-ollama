@@ -16,7 +16,7 @@ Real problems I hit while building, what I saw, what caused it, and the fix.
 
 **Cause.** The Mac was busy with other work at the same time: another project's indexing job, a Docker VM and a browser. On Apple Silicon the CPU and GPU share memory bandwidth, and decode is bandwidth-bound, so the GPU slowed down. A plain mlx-lm decode loop with none of my code slowed down the same way.
 
-**Fix.** The load test runs each level three times and reports the median run with the min-max spread, and the numbers I publish come from runs on AC power with nothing else running ([TESTING.md](TESTING.md)).
+**Fix.** The load test runs each level three times and reports the median run with the min-max spread, and the main table comes from a run on AC power with nothing else running ([TESTING.md](TESTING.md)).
 
 ## The same load was much slower through HTTP than in-process
 
@@ -32,7 +32,7 @@ Real problems I hit while building, what I saw, what caused it, and the fix.
 
 **Cause.** Each was a path my tests did not cover: shutdown races, cancel timing at a chunk boundary, and long-running behaviour.
 
-**Fix.** Each got a CPU test that failed on the old code, then the fix (commits "fix(batch): ..." and "fix(scheduler): ..."). (The memory limit itself was later removed, [D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue).)
+**Fix.** Each got a CPU test that failed on the old code, then the fix. (The memory limit itself was later removed, [D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue).)
 
 ## My load test flattered the other server
 
@@ -52,11 +52,11 @@ Real problems I hit while building, what I saw, what caused it, and the fix.
 
 ## Freed memory grew to 9 GB in a burst of long prompts
 
-**Seen.** With 8 prompts of about 2,300 tokens at once, the running answers stopped for 1.6 and 2.7 s in two runs, and longer in some earlier ones. `/v1/stats` showed up to 9.0 and 9.6 GB of freed memory on a 16 GB Mac, next to about 3 GB of active memory, and it stayed there after the burst.
+**Seen.** With 8 prompts of about 2,450 tokens at once, the running answers stopped for 1.6 and 2.7 s in two runs, and longer in some earlier ones. `/v1/stats` showed up to 9.0 and 9.6 GB of freed memory on a 16 GB Mac, next to about 3 GB of active memory, and it stayed there after the burst.
 
 **Cause.** MLX keeps freed arrays so it can reuse them. While a prompt is read the KV arrays grow in steps, so each freed array has a size the next step cannot use, and the pool only gets bigger. I cleared it every 256 decode steps, which does not help while prompts are being read. A pool this big can also make the Mac swap.
 
-**Fix.** MLX's own limit for the pool, `mx.set_cache_limit`, set to 1 GB when the model loads, instead of my clearing. The peak in the same burst is now 1.1 GB. I first tried 256 MB, but a single long prompt then took 6.9 to 8.7 s to its first token, against 6.7 to 7.2 s before; with 1 GB it took 6.8 s. That is 2 to 4 requests each. The stops themselves got shorter because of a second change, smaller prompt chunks while others are writing ([D2](DECISIONS.md#d2-prefill-requests-that-arrive-together-share-one-forward-pass)). Numbers for both are in [TESTING.md](TESTING.md).
+**Fix.** MLX's own limit for the pool, `mx.set_cache_limit`, set to 1 GB when the model loads, instead of my clearing. The peak in the same burst is now 1.1 GB. I first tried 256 MB, but a single long prompt then took 6.9 to 8.7 s to its first token, against 6.7 to 7.2 s before; with 1 GB it took 6.8 s. That was a quick try with 2 to 4 requests each, and I did not keep the files. The stops got shorter too, but I measured that together with a second change, smaller prompt chunks while others are writing ([D2](DECISIONS.md#d2-prefill-requests-that-arrive-together-share-one-forward-pass)), which is very likely the reason. The numbers for both together are in [TESTING.md](TESTING.md).
 
 ## The prefix cache held more memory than it counted
 

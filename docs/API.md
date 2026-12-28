@@ -68,7 +68,7 @@ Headers, all optional:
 
 An explicit `null` for `temperature`, `top_p`, `top_k`, `stream`, `n`, `stop` or `stream_options` means the default.
 
-Fields that would change the output and that I do not implement get 400 (`unsupported_parameter`):
+These OpenAI fields would change the output and I do not implement them, so they get 400 (`unsupported_parameter`):
 
 - `response_format`, other than `{"type": "text"}`
 - `tools`, `functions` or `logit_bias`, when not empty
@@ -76,7 +76,7 @@ Fields that would change the output and that I do not implement get 400 (`unsupp
 - `logprobs: true`, and any `top_logprobs` or `seed` that is not null
 - `presence_penalty` or `frequency_penalty`, when not zero
 
-Harmless fields such as `user`, `metadata`, `store`, `service_tier` and `parallel_tool_calls` are ignored.
+Every other field is ignored, for example `user`, `metadata` and `store`, but also a misspelled one.
 
 ### Differences from OpenAI
 
@@ -185,7 +185,7 @@ For the UI and the load test. The main fields:
 | `prefilling` | true while a prompt is being read |
 | `max_batch`, `max_queue`, `batching` | the settings in use |
 | `rows` | one entry per active or prefilling request, see below |
-| `total_tokens_per_sec` | tokens emitted in the last 2 s |
+| `total_tokens_per_sec` | tokens per second, averaged over the last 2 s |
 | `memory_gb` | MLX active memory now |
 | `buffer_pool_gb` | freed arrays that MLX keeps for reuse |
 | `totals` | `requests`, `completed`, `rejected_429`, `cancelled`, `errors`, `tokens_generated` |
@@ -196,7 +196,7 @@ Each entry in `rows` has `id`, `generated`, `max_tokens`, and `admitted_at` and 
 
 ## POST /v1/cache/clear
 
-Empties the prefix cache. Used by the UI's cache test.
+Empties the prefix cache and sets its hit, miss and eviction counts back to 0. The Checks page and `make prefix-check` use it.
 
 ## GET /metrics
 

@@ -20,9 +20,12 @@ So a mixed-up row, a wrong position, a bug in one layer, a padding column that i
 | `test_scheduler.py` | The loop: joins, leaves, prefill, limits, failures |
 | `test_api.py` | The HTTP side: formats, refusals, limits, disconnects |
 | `test_openai_client.py` | The official `openai` Python client against the app (fake model) on a real port, stream and non-stream |
-| `test_loadtest_script.py` | The load test script's own self-test, `--url` with or without `/v1` |
+| `test_loadtest_script.py` | The load test script: percentiles, handing out questions, timing, labels |
 | `test_monitoring.py` | Metric names in the dashboard and the alerts, log lines |
 | `test_join_pause_script.py` | The join-pause script finds the longest gap |
+| `test_quiet_mac.py`, `test_servers_script.py` | No measuring on battery or on a busy or warm Mac, and every server starts with its default settings |
+| `test_record_demo_script.py`, `test_compare_servers_script.py` | The recorder and the comparison in turns, with servers that answer at once |
+| `test_readme_numbers.py` | The table and the chart in the README are the ones from the result files |
 | `test_config_and_schema.py` | Config validation and request schema |
 | `test_sampler.py` | Greedy rows, top-k and top-p keep only the right tokens, top-5 only when asked |
 | `test_stops.py` | Stop strings held back and cut |
@@ -38,13 +41,13 @@ In more detail:
 - **Other scheduler cases.** Mixed sampling, the prefix cache in a batch and its counters, queue and context limits, a one-token prompt, stop strings across tokens, errors in prefill, decode and one row's own work, shutdown, no idle spinning.
 - **API format.** OpenAI response and chunk shapes, usage chunk, debug fields, stop, request id, Prometheus text.
 - **API refusals.** 400 for every field I do not implement, ignored `user` and `metadata`, 404 for an unknown model, every error status and shape.
-- **API limits.** 429 and size caps before tokenizing, body size limit (header and chunked), shared secret as header or bearer, 503 while loading and at shutdown, disconnect handling.
-- **Scripts.** The load test self-test covers percentiles, question hand-out, timing, labels and the message when the model list cannot be read. The join-pause script stops when a request failed or the two streams did not overlap.
+- **API limits.** 429 and size caps before tokenizing, body size limit (header and chunked), shared secret as header or bearer, 503 while loading and at shutdown, and a client that leaves frees its row, with and without `stream`.
+- **Scripts.** The load test says what is wrong when it cannot read the model list. The join-pause script stops when a request failed or the two streams did not overlap. The comparison keeps the rounds it has finished when a later one fails.
 - **Monitoring.** Every metric name in the Grafana dashboard and the alerts is exported, prompt-reading passes are counted, and each request logs its start, finish or failure with its id.
 
 The tests set their own environment and never read `.env`, so a developer's settings (for example a `SHARED_SECRET`) do not change the result.
 
-Result on this machine (27 December 2026): 251 passed, 12 deselected (the real-model tests) in about 10 s.
+Result on this machine (29 December 2026): 298 passed, 12 deselected (the real-model tests) in about 18 s.
 
 ## 2. Real-model tests (run locally)
 
@@ -52,19 +55,19 @@ Result on this machine (27 December 2026): 251 passed, 12 deselected (the real-m
 make test-gpu
 ```
 
-These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once per test file and run at temperature 0:
+These load `mlx-community/Qwen2.5-3B-Instruct-4bit` once per test file and run at temperature 0. "The same tokens" allows one thing, a flip at a float16 near-tie, and the test then prints where it was ([D11](DECISIONS.md#d11-what-same-answer-means)).
 
 | Test | Pass bar |
 |---|---|
-| 8 prompts alone, then all 8 in one batch (prefilled together) | token-identical, except a flip at a float16 near-tie ([D11](DECISIONS.md#d11-what-same-answer-means)), which the test prints |
-| Solo run against a plain mlx-lm `KVCache` decode loop that does not use my batch code | token-identical |
-| Request B joins after A has 20 tokens | both match their solo runs |
-| Three requests, the middle one stops after 5 tokens | the other two match their solo runs |
-| The middle of three rows is cancelled after 8 tokens | it stops; the other two match their solo runs |
-| One greedy row and one row at temperature 1.2 | the greedy row matches its solo run |
-| Two requests with a cached system prompt, after the request that cached it has finished | prefix cache hit, batched together, each matches its solo run |
+| 8 prompts alone, then all 8 in one batch (prefilled together) | the same tokens |
+| Solo run against a plain mlx-lm `KVCache` decode loop that does not use my batch code | the same tokens |
+| Request B joins after A has 20 tokens | both give the same tokens as alone |
+| Three requests, the middle one stops after 5 tokens | the other two give the same tokens as alone |
+| The middle of three rows is cancelled after 8 tokens | it stops; the other two give the same tokens as alone |
+| One greedy row and one row at temperature 1.2 | the greedy row gives the same tokens as alone |
+| Two requests with a cached system prompt, after the request that cached it has finished | prefix cache hit, batched together, the same tokens as alone |
 | 20 sanity prompts (sums, capitals, repeat a word) alone and in batches of 8 | the expected answer appears in each |
-| A long prompt joins a running request and is read in small chunks | matches its solo run |
+| A long prompt joins a running request and is read in small chunks | the same tokens as alone |
 | `openai` client, stream and non-stream | text, finish reason and usage; streamed text equals non-streamed text |
 
 The batch tests also assert that some token was produced with a batch size above 1, so a silent fall back to one-at-a-time would fail.
@@ -90,7 +93,7 @@ make loadtest ARGS="--url http://127.0.0.1:8080/v1 --label mlx-lm-server-distinc
 make loadtest-compare                       # one table from every file in bench/results/
 ```
 
-When `SHARED_SECRET` is set, export it in the shell first; `scripts/loadtest.py`, `scripts/prefix_cache_check.py` and the frontend scripts send it as `X-Shared-Secret`.
+When `SHARED_SECRET` is set, export it in the shell first. The scripts that call a running server send it as `X-Shared-Secret`.
 
 `--url` can be given with or without `/v1`. For `shared-system`, `mlx_lm.server` ran with its default prompt cache, without `--prompt-cache-size 0`.
 
@@ -99,7 +102,7 @@ When `SHARED_SECRET` is set, export it in the shell first; `scripts/loadtest.py`
 `scripts/loadtest.py` runs a closed loop: each user sends streamed requests one after another, with `max_tokens` 128 and temperature 0. One warm-up request is thrown away. Each user count runs 3 times, and the median run is reported with the min-max spread beside it. The label comes from the server: `/v1/stats` says whether batching is on, and a server without it is labelled `openai-server`.
 
 - **Every request gets its own question.** The questions come from `bench/questions.txt` (240 lines), handed out in order across levels and runs, so no prompt is sent twice in one run and a server cannot answer from a cache of a repeated prompt. The file's hash is in each result.
-- **Scenarios.** `distinct` has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, which is the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,300 tokens at once, one request per user with `max_tokens` 64; it shows how long the last of a burst waits for its first token and how long running rows pause.
+- **Scenarios.** `distinct` has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, which is the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,450 tokens at once, one request per user with `max_tokens` 64; it shows how long the last of a burst waits for its first token and how long running rows pause.
 - **The other server's prompt cache.** `mlx_lm.server` keeps up to `--prompt-cache-size` conversations (default 10), so a size of 0 keeps nothing. I checked this in its source (`mlx_lm/server.py` and `LRUPromptCache` in `mlx_lm/models/cache.py`, mlx-lm 0.32.2). `distinct` runs it with 0; `shared-system` runs it with the default, since reusing a shared prefix is fair there.
 - **Counting tokens.** Both servers' answers are counted by encoding the returned text with the model's tokenizer. `mlx_lm.server`'s `usage` counts the final stop token and mine does not; each server's own count is kept in the file too.
 - **What it reports.** Total tokens/sec; time to first token as median, min and max, with p95 only at 20 or more requests and p99 only at 100 or more; inter-token gaps between streamed chunks as the client sees them (p50 and the largest gap, which shows when running rows were held up); per-request decode speed; 429s; errors, including error frames inside a stream; and the most active memory seen in `/v1/stats` samples. A request that fails is counted as an error and left out of the time and speed numbers.
@@ -171,7 +174,7 @@ In December I changed two things: a prompt is read 128 tokens at a time, not 512
 | 8 | median time to first token | 2364, 1630 ms | 1056, 1071 ms |
 | 8 | longest gap between chunks | 2048, 1738 ms | 528, 563 ms |
 
-`long-burst`, 8 prompts of about 2,300 tokens at once, two runs each:
+`long-burst`, 8 prompts of about 2,450 tokens at once, two runs each:
 
 | Measure | Before | After |
 |---|---|---|
@@ -189,18 +192,33 @@ What I read from this:
 - One user alone is not affected: with nobody writing, the chunk is still 512.
 - At 8 users the old code reached 107 and 128 tok/s here and 157.6 on 15 December. The Mac was busier here, so numbers from different days should not be mixed.
 
-`make join-pause` checks one case on its own: one user is writing and a second one joins, first with a short prompt, then with one of about 1,200 tokens. I ran the old code and then the new code on 27 December, on AC power with a load average of 2 to 3. Each number is the median of three joins:
+`make join-pause` checks one case on its own: one user is writing and a second one joins, first with a short prompt, then with one of about 1,300 tokens. I ran the old code and then the new code on 27 December, on AC power with a load average of 2 to 3. Each number is the median of three joins:
 
 | Second user's prompt | Measure | Before | After |
 |---|---|---|---|
 | short | longest stop for the first user | 237 ms | 241 ms |
 | short | second user's time to first token | 277 ms | 272 ms |
-| about 1,200 tokens | longest stop for the first user | 1385 ms | 376 ms |
-| about 1,200 tokens | second user's time to first token | 3639 ms | 3853 ms |
+| about 1,300 tokens | longest stop for the first user | 1385 ms | 376 ms |
+| about 1,300 tokens | second user's time to first token | 3639 ms | 3853 ms |
 
 The usual gap between tokens was 21 to 23 ms in all four. So the change helps when the new prompt is long, and the user who sends it waits about 6% longer.
 
-## 5. Prefix cache check
+## 5. The three servers in turns
+
+```sh
+make compare-servers
+```
+
+On 15 December the three servers ran one after the other, so the last one had the warmest Mac. This script repeats the `distinct` test with the servers in turns: three rounds, and each server runs first once, second once and last once.
+
+- Before every run it rests for 20 seconds and then waits until macOS reports its normal heat level, 0 (`notifyutil -g com.apple.system.thermalpressurelevel`). The level after the run is in the file.
+- All servers get the same questions, and no server gets a question twice.
+- It starts only on AC power, at heat level 0, with a load average below 3 and no program that uses more than half a core.
+- It starts no round that would take it past 45 minutes, and it keeps the finished rounds when a later one fails.
+
+The files have the same format and go to `bench/results/in-turns/`.
+
+## 6. Prefix cache check
 
 ```sh
 make prefix-check
@@ -208,18 +226,20 @@ make prefix-check
 
 Clears the cache, sends a request with a long system prompt cold, then warm 4 times, and prints cold TTFT, median warm TTFT, the ratio, and whether cold and warm answers are identical text.
 
-Result (`bench/results/prefix-check-20261215-053950.json`, AC power): 806 prompt tokens, cold TTFT 2396.6 ms, median of 4 warm requests 117.0 ms, answers identical.
+Result of 15 December 2026 (`bench/results/prefix-check-20261215-053950.json`): 806 prompt tokens, cold TTFT 2396.6 ms, median of 4 warm requests 117.0 ms, answers identical.
 
-## 6. Tokenizer thread check
+## 7. Tokenizer thread check
 
 `scripts/tokenizer_thread_check.py` encodes 64 prompts 30 times each from 8 threads and compares every result with the single-threaded one: 15,360 encodes, 0 errors, 0 mismatches (`bench/results/tokenizer-thread-check.json`). It is why tokenizing can run in a worker thread ([D14](DECISIONS.md#d14-cheap-checks-before-tokenizing)). It checks correctness, not speed.
 
-## 7. UI
+## 8. UI and recorded demo
 
 ```sh
 cd frontend && npm test
 ```
 
-29 test files, 158 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, and component tests for the token timeline, the recorded-run player, the panel with the load test results and the error states. CI runs them after the build.
+37 test files, 210 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, the lanes and the numbers that are computed from a recording, the player, the panel with the load test results and the error states. CI runs them after building the UI and the demo.
+
+`make record-demo` checks a new recording twice. The script stops when a request failed or the batch or the queue was never full. Then a UI test reads the three files as the page does: the same load on the same machine in both runs, and every question answered.
 
 The Checks page holds live checks that call the real server.

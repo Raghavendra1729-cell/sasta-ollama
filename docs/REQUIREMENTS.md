@@ -43,7 +43,7 @@ I want it to serve several users at once on one Apple GPU, speak the OpenAI chat
 | N3 | Overflow response | 429 quickly, never a 5xx |
 | N4 | Memory on a 16 GB Mac | bounded batch, queue, context and prefix cache, so KV memory has a fixed worst case ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)) |
 | N5 | Reproducibility | one command reruns the load test |
-| N6 | CI | tests that need no weights run on every push |
+| N6 | CI | tests that need no weights run on every pull request and every push to `main` |
 
 ## Scope
 
@@ -54,7 +54,7 @@ I want it to serve several users at once on one Apple GPU, speak the OpenAI chat
 ## Constraints
 
 - Apple Silicon and MLX only; an M2 with 16 GB.
-- My own batching code: no copying from mlx-lm, vLLM, nano-vllm or llama.cpp.
+- My own batching code. The cache class has the interface of mlx-lm's `KVCache`, because the model code calls it.
 - The Mac is shared with other work, so GPU tests and load tests are kept small: at most 8 concurrent clients.
 
 ## Accepted when

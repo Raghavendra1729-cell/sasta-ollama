@@ -19,7 +19,13 @@ What I used each tool for here.
 
 **Picked.** Qwen2's attention only touches its cache through `offset` (for RoPE), `update_and_fetch` and `make_mask`, so I wrote a cache class with those three members and left the model code alone. Rows are left-padded so every row's newest token sits in the same column, and `offset` is an array with each row's real length. `mx.fast.rope` accepts an array offset, so each row's next token gets the position it would have alone. The mask hides each row's padding.
 
-**Alternative.** Right padding with one shared counter: the shorter rows would get wrong positions. mlx-lm's own `BatchKVCache`: it exists in the installed version and uses the same idea, but writing the batch cache was the point of the project. Mine differs in small ways: the padding is Python ints, and a new row arrives as a finished single-row cache instead of being prefilled inside the batch.
+**Cost.** Every row is as wide as the longest one, in memory and in the attention of every step. One request with 8,000 tokens next to seven short ones takes 8 x 8,000 x 36,864 bytes, about 2.4 GB, for about 0.3 GB of real tokens. And when a request joins or leaves, the cache of all the rows that stay is copied: about 0.3 GB with 8 rows of 1,000 tokens. With at most 8 rows and short chats that is fine on this Mac.
+
+**Alternatives.**
+
+- Right padding with one shared counter: the shorter rows would get wrong positions.
+- mlx-lm's own `BatchKVCache`. The idea is the same: read new prompts apart from the running batch, then join them with left padding. mlx-lm merges whole batches, mine adds one row at a time and keeps the padding as Python ints. Writing this part was the point of the project.
+- Keeping the cache in small blocks anywhere in memory, as vLLM does. That needs no padding and no copies, but the attention code has to find the blocks, and I wanted to leave mlx-lm's model code alone.
 
 ## D2. Prefill: requests that arrive together share one forward pass
 
@@ -35,7 +41,7 @@ A prompt bigger than the budget is prefilled alone, one chunk per turn, with a d
 - Putting prefill tokens and decode tokens in the same forward pass under one budget, as vLLM does: it needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do, so it would mean writing my own attention.
 - Batching long prompts together: a long prompt is already compute-bound, so a second one in the same pass makes the first caller wait for both and gains little.
 
-**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. [TESTING.md](TESTING.md) section 4 has the numbers for 512 against 128, and `make join-pause` measures one join on its own.
+**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. And nobody else is admitted until that prompt is read, so a short request behind a long one waits for all of it, even when a slot is free. [TESTING.md](TESTING.md) section 4 has the numbers for 512 against 128, and `make join-pause` measures one join on its own.
 
 ## D3. Prefill never computes the output head
 
@@ -45,9 +51,9 @@ A prompt bigger than the budget is prefilled alone, one chunk per turn, with a d
 
 ## D4. Decode runs one step ahead of the CPU
 
-**Picked.** Each turn starts step n+1 on the GPU with `mx.async_eval`, built from step n's sampled tokens while they are still an `mx.array`, then reads step n's tokens with one `.tolist()` and does the per-row Python work (detokenizing, stop strings, sending events) while the GPU runs. A row that finished in step n is removed afterwards, so its step n+1 is wasted. Joins and leaves build the new batch arrays lazily and are evaluated with the next step. Before a prefill chunk the step in flight is read first, so a slow prefill never holds back tokens that are already computed.
+**Picked.** Each turn starts step n+1 on the GPU with `mx.async_eval`, built from step n's sampled tokens while they are still an `mx.array`, then reads step n's tokens with one `.tolist()` and does the per-row Python work (detokenizing, stop strings, sending events) while the GPU runs. A row that finished in step n is removed afterwards, so its step n+1 is wasted. Joins and leaves build the new batch arrays lazily and are evaluated with the next step. Before a prefill chunk the step in flight is read first, so a slow prefill never holds back tokens that are already computed. mlx-lm's generator works one step ahead in the same way.
 
-**Alternative.** Evaluating each step before building the next: simpler, but the GPU sits idle during all the Python work. mlx-lm's generator pipelines the same way.
+**Alternative.** Evaluating each step before building the next: simpler, but the GPU sits idle during all the Python work.
 
 ## D5. One sampling graph for the whole batch
 
@@ -69,21 +75,24 @@ A prompt bigger than the budget is prefilled alone, one chunk per turn, with a d
 
 ## D8. Prefix cache for system prompts only
 
-**Picked.** An LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a clone and prefills only the rest; on a miss, prefill stops at the end of the system prompt once to save it. D1's per-row positions are what let any row reuse an entry.
+**Picked.** An LRU of system-prompt KV caches (8 entries, 512 MB, 5 minute TTL). A request whose system prompt is cached starts from a copy and reads only the rest. On a miss the system prompt is saved on the way ([DESIGN.md](DESIGN.md#prefix-cache)). D1's per-row positions are what let any row reuse an entry.
 
 **Alternative.** Caching whole conversations including the answer, as `mlx_lm.server` does: it helps a client that repeats or continues a conversation, needs a prefix tree and more memory, and my callers (the gateway and Diablo) mostly share a system prompt rather than whole prompts.
 
 ## D9. Refuse what I do not implement
 
-**Picked.** `response_format` other than plain text, `tools`, `tool_choice`, `functions`, `logprobs`, `logit_bias`, presence and frequency penalties and `seed` get a 400 with code `unsupported_parameter` and the field in `param`. Harmless fields such as `user` and `metadata` are ignored. Invalid bodies are 400 and an unknown model is 404, as OpenAI does. The defaults that differ from OpenAI's (temperature 0.7, top_p 0.9, `max_tokens` 256) are listed in [API.md](API.md).
+**Picked.** A fixed list of OpenAI fields that would change the answer, such as `tools`, `seed` and `response_format` with JSON, gets a 400 with code `unsupported_parameter` and the field in `param` ([API.md](API.md#other-fields) has the list). Any other field I do not know is ignored. Invalid bodies are 400 and an unknown model is 404, as OpenAI does.
 
-**Alternative.** Dropping unknown fields silently, as the first version did.
+**Alternatives.**
 
-**Why.** Before, these fields were dropped silently, so a client asking for JSON got prose with a 200 and could not tell. A gateway can send a 400 to another provider. Constrained decoding (a JSON grammar over the 151,936-token vocabulary) is out of scope.
+- Ignoring every field, which the first version did: a client asking for JSON got prose with a 200 and could not tell.
+- Refusing every field I do not know: clients also send harmless ones, such as `user` and `metadata`.
+
+**Why.** A gateway can send a 400 to another provider. Constrained decoding (a JSON grammar over the 151,936-token vocabulary) is out of scope.
 
 ## D10. Failures stay as small as they can
 
-**Picked.** An error in one row's own work (detokenizing, stop strings, sending events) fails only that row. An error while prefilling fails only the requests in that pass. An error in the shared decode or sampling step fails every running row and resets the batch, because the shared cache can no longer be trusted. The loop keeps running.
+**Picked.** An error in one row's own work (detokenizing, stop strings) fails only that row. An error while prefilling fails only the requests in that pass. An error in the shared decode or sampling step fails every running row and resets the batch, because the shared cache can no longer be trusted. The loop keeps running.
 
 **Alternative.** Failing the whole batch on any error. It is simpler, but one bad stop string would kill the other healthy requests.
 
@@ -117,7 +126,7 @@ A prompt bigger than the budget is prefilled alone, one chunk per turn, with a d
 
 **Alternative.** Python's default 5 ms switch interval.
 
-**Why.** The GPU thread gives up the GIL on every MLX sync. With the default 5 ms interval it could wait behind the event loop formatting SSE chunks.
+**Why.** The GPU thread gives up the GIL on every MLX sync. With the default 5 ms interval it could wait behind the event loop formatting SSE chunks. This rests on one quick try with 8 users that was clearly faster. The code was older then, and I did not keep the numbers.
 
 ## D16. What the benchmark compares
 

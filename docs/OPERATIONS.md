@@ -27,6 +27,7 @@ They come from `.env` ([.env.example](../.env.example) has all of them).
 | `MAX_MESSAGES`, `MAX_MESSAGE_CHARS` | 64, 100000 | cheap size limits checked before tokenizing |
 | `MAX_BODY_BYTES` | 1000000 | bigger bodies get 413 |
 | `SHARED_SECRET` | empty | when set, every `/v1/*` call and `/metrics` need it |
+| `CORS_ORIGINS` | this Mac, ports 8000 and 5173 | web pages at other addresses that may call the server |
 | `HOST`, `PORT` | 127.0.0.1, 8000 | bind address; with another port, change the target in `monitoring/prometheus.yml` too |
 
 - **Prefill chunks.** Requests that arrive together share one pass up to `PREFILL_CHUNK_SIZE` positions (rows times the longest prompt); a longer prompt is read alone in chunks of this size. The busy limit is smaller because the writing requests wait for each pass. A smaller value means shorter pauses for them and a slower first token for the one joining.
@@ -138,12 +139,11 @@ grep req_50a3b5ce0adf /tmp/sasta.log
 | Answers look like nonsense after an engine change | Run `make test-gpu`; the sanity set and the same-answer tests catch padding and mask mistakes. |
 | Every request in a batch fails at once | The shared step raised. The traceback is in the log next to the request ids. |
 | Far fewer tokens per second than in [TESTING.md](TESTING.md) | Something else uses the GPU or the memory bandwidth. Check Activity Monitor. |
-| The Mac slept during a request | That request fails; the server keeps running. |
 
 More about four of these:
 
 - **Failed load.** The reason is usually a wrong `MODEL_ID` or no network on the first download.
-- **429s.** The queue fills when requests arrive faster than the server reads their prompts, or when every slot is busy with a long answer. A sudden burst can fill it while slots are still free, because requests wait there until the current turn ends.
+- **429s.** The queue fills when requests arrive faster than the server reads their prompts, or when every slot is busy with a long answer. A sudden burst can fill it while slots are still free, because requests wait there until the prompts in front of them have been read.
 - **A whole batch fails.** The batch is reset on purpose ([D10](DECISIONS.md#d10-failures-stay-as-small-as-they-can)).
 - **Slow.** The other program can be another model, a big build or a video.
 
