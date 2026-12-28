@@ -1,4 +1,4 @@
-"""Starts and stops the servers that are measured, and waits until the Mac has cooled down."""
+"""Starts and stops the servers that are measured."""
 
 import asyncio
 import contextlib
@@ -19,12 +19,6 @@ MODEL = "mlx-community/Qwen2.5-3B-Instruct-4bit"
 START_LIMIT_S = 120
 STOP_LIMIT_S = 20
 RETRY_S = 0.5
-
-CHECK_PROMPT = "Explain in about 100 words what a hash map is."
-CHECK_TOKENS = 96
-NORMAL = 0.95  # of the speed on a cool Mac
-RECHECK_S = 30
-LONGEST_REST_S = 300
 
 
 @dataclass(frozen=True)
@@ -53,7 +47,9 @@ def sasta(batching):
 
 
 def mlx_lm():
+    """Without its cache of whole conversations, as in the load test (docs/TESTING.md)."""
     options = ("--model", MODEL, "--host", "127.0.0.1", "--port", "8080")
+    options += ("--prompt-cache-size", "0")
     return Server("mlx-lm-server", 8080, (sys.executable, "-m", "mlx_lm", "server", *options))
 
 
@@ -109,28 +105,3 @@ async def running(server, ask):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-
-
-async def single_user_speed(ask):
-    """Tokens per second of one answer while nothing else runs."""
-    record = await ask(CHECK_PROMPT, CHECK_TOKENS)
-    if not answered(record):
-        raise SystemExit(f"the speed check failed: {record['error'] or record['status']}")
-    return record["decode_tok_s"]
-
-
-async def cool_down(ask, normal, rest_s):
-    """This laptop has no fan and gets slower when it is hot. Rests, then waits until one single
-    request is as fast again as on the cool Mac. The note goes into the result file."""
-    rested = rest_s
-    await asyncio.sleep(rest_s)
-    speed = await single_user_speed(ask)
-    while speed < NORMAL * normal and rested + RECHECK_S <= LONGEST_REST_S:
-        await asyncio.sleep(RECHECK_S)
-        rested += RECHECK_S
-        speed = await single_user_speed(ask)
-    return {
-        "rested_s": round(rested),
-        "check_tok_s": round(speed, 1),
-        "normal_tok_s": round(normal, 1),
-    }
