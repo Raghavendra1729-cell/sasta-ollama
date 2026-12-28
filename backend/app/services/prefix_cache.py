@@ -10,12 +10,7 @@ import mlx.core as mx
 class PrefixKVCache:
     """Thread-safe bounded LRU + TTL cache for shared system-prompt KV tensors."""
 
-    def __init__(
-        self,
-        max_entries: int = 8,
-        max_memory_mb: float = 512.0,
-        ttl_seconds: float = 300.0,
-    ) -> None:
+    def __init__(self, max_entries: int, max_memory_mb: float, ttl_seconds: float) -> None:
         self.max_entries = max_entries
         self.max_memory_bytes = int(max_memory_mb * 1024 * 1024)
         self.ttl_seconds = ttl_seconds
@@ -36,7 +31,7 @@ class PrefixKVCache:
 
     @staticmethod
     def _measure_bytes(kv_cache: list[Any]) -> int:
-        return sum(int(layer.nbytes) for layer in kv_cache if hasattr(layer, "nbytes"))
+        return sum(layer.nbytes for layer in kv_cache)
 
     @staticmethod
     def _clone_cache(kv_cache: list[Any]) -> list[Any]:
@@ -44,10 +39,8 @@ class PrefixKVCache:
         cloned = []
         for layer in kv_cache:
             new_layer = copy.copy(layer)
-            if hasattr(layer, "keys") and layer.keys is not None:
-                new_layer.keys = mx.array(layer.keys)
-            if hasattr(layer, "values") and layer.values is not None:
-                new_layer.values = mx.array(layer.values)
+            new_layer.keys = mx.array(layer.keys)
+            new_layer.values = mx.array(layer.values)
             cloned.append(new_layer)
         return cloned
 

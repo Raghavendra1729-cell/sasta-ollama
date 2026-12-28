@@ -11,6 +11,7 @@ if not os.getenv("SASTA_SKIP_DOTENV"):
 DEFAULT_TEMPERATURE = 0.7
 DEFAULT_TOP_K = 0
 DEFAULT_TOP_P = 0.9
+DEFAULT_MAX_TOKENS = 256
 
 
 def _parse_origins(raw: str) -> tuple[str, ...]:

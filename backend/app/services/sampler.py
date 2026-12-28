@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 import mlx.core as mx
 
-from app.config import DEFAULT_TEMPERATURE, DEFAULT_TOP_K, DEFAULT_TOP_P
+from app.config import DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, DEFAULT_TOP_K, DEFAULT_TOP_P
 
 # below this, logits / temperature can overflow float32 and softmax gives NaN
 MIN_TEMPERATURE = 1e-5
@@ -15,7 +15,7 @@ class SamplingParams:
     temperature: float = DEFAULT_TEMPERATURE
     top_k: int = DEFAULT_TOP_K
     top_p: float = DEFAULT_TOP_P
-    max_tokens: int = 256
+    max_tokens: int = DEFAULT_MAX_TOKENS
     stop: list[str] = field(default_factory=list)
 
 
