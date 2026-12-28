@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.config import DEFAULT_TEMPERATURE, DEFAULT_TOP_K, DEFAULT_TOP_P
+from app.config import DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, DEFAULT_TOP_K, DEFAULT_TOP_P
 from app.errors import ApiError
 
 
@@ -132,7 +132,7 @@ class ChatRequest(BaseModel):
         for value in (self.max_completion_tokens, self.max_tokens):
             if value is not None:
                 return value
-        return 256
+        return DEFAULT_MAX_TOKENS
 
     @property
     def stop_list(self) -> list[str]:

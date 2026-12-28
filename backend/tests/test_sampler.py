@@ -152,10 +152,11 @@ def test_top5_uses_each_rows_own_temperature():
 def test_defaults_are_defined_once():
     params = SamplingParams()
     request = ChatRequest(messages=[{"role": "user", "content": "hi"}])
-    assert (params.temperature, params.top_k, params.top_p) == (
+    assert (params.temperature, params.top_k, params.top_p, params.max_tokens) == (
         request.temperature,
         request.top_k,
         request.top_p,
+        request.token_limit,
     )
 
 

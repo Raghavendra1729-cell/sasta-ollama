@@ -270,7 +270,11 @@ class BatchScheduler:
                 self.engine.start_prefill(group[0].prefill)
             except Exception as exc:
                 self._fail_prefill(group[0], exc)
-                self._prefilling = []
+                self._set_prefilling([])
+
+    def _set_prefilling(self, requests: list[GenRequest]) -> None:
+        with self._cond:  # stats() reads the list from another thread
+            self._prefilling = requests
 
     def _prefill_budget(self) -> int:
         """Token positions one prefill pass may read. Smaller while other requests are writing,
@@ -320,7 +324,7 @@ class BatchScheduler:
                 self._batch.add_row(request.prefill.cache)
         except Exception as exc:
             self._fail_prefill(request, exc)
-            self._prefilling = []
+            self._set_prefilling([])
             return
         if cancelled:
             self._cancel_prefilling(request)
@@ -336,7 +340,7 @@ class BatchScheduler:
         except Exception as exc:
             for request in group:
                 self._fail_prefill(request, exc)
-            self._prefilling = []
+            self._set_prefilling([])
             return
         if not fits:
             with self._cond:
@@ -353,7 +357,7 @@ class BatchScheduler:
                 self._fail_prefill(request, exc)
                 continue
             self._join(request)
-        self._prefilling = []
+        self._set_prefilling([])
 
     def _join(self, request: GenRequest) -> None:
         self._drop_cache(request)
