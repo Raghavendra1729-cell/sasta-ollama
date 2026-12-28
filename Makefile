@@ -2,7 +2,7 @@
 PYTHON := .venv/bin/python
 PYTHON_BIN ?= python3.13
 
-.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check join-pause demo-load record-stats monitoring-up monitoring-down
+.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check join-pause demo-load record-stats record-demo monitoring-up monitoring-down
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -64,6 +64,9 @@ demo-load: ## Send a short burst of chat requests to the running server so the L
 
 record-stats: ## Record /v1/stats for the UI's player, LABEL="batching off, 8 users"
 	cd frontend && npm run record -- --label "$(LABEL)"
+
+record-demo: check-setup ## Record the demo: 8 users with batching on and off, and one answer (needs a quiet Mac)
+	caffeinate -i $(PYTHON) scripts/record_demo.py
 
 monitoring-up: ## Start Prometheus and Grafana in Docker, for the server on this Mac
 	docker compose -f monitoring/docker-compose.yml up -d --wait
