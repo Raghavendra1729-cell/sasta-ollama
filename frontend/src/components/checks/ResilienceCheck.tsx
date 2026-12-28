@@ -6,9 +6,6 @@ import { NumberField } from '../NumberField';
 import { useLiveCheck, type Suite } from '../../hooks/useLiveCheck';
 
 interface Result {
-  cancelledBefore: number;
-  cancelledAfter: number;
-  abortedAt: number;
   probes: Array<{ label: string; status: number; message: string }>;
   checks: Check[];
 }
@@ -55,7 +52,7 @@ export function ResilienceCheck({ suite }: { suite: Suite }) {
       { label: 'Aborting a stream cancels the request on the server', ok: seen >= stopAfter && seen < target && after > before, detail: `cancelled ${before} to ${after}` },
       { label: 'Malformed requests are refused with 400', ok: probes.every((p) => p.status === 400) },
     ];
-    return { passed: checks.every((c) => c.ok), result: { cancelledBefore: before, cancelledAfter: after, abortedAt: seen, probes, checks } };
+    return { passed: checks.every((c) => c.ok), result: { probes, checks } };
   });
 
   const r = check.result;
@@ -63,7 +60,7 @@ export function ResilienceCheck({ suite }: { suite: Suite }) {
     <CheckCard
       suite={suite} id="resilience" title="Cancel and bad input" status={check.status} error={check.error}
       summary="A stream cut halfway must be cancelled on the server, and three invalid bodies must be refused."
-      tip="Queue overflow (429) is not checked here: a browser holds about 6 connections, fewer than the batch plus the queue. The backend tests and make loadtest cover it."
+      tip="Queue overflow (429) is not checked here: a browser holds about 6 connections, fewer than the batch plus the queue. The backend tests cover it."
       onRun={() => void check.trigger()} phase={check.phase} checks={r?.checks}
       params={
         <>
