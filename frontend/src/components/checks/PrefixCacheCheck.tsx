@@ -1,19 +1,17 @@
 import { useState } from 'react';
 import { chatOnce, clearPrefixCache, fetchStats } from '../../api/client';
-import { CACHE_BENCHMARK_PROMPTS } from '../../lib/presets';
+import { LONG_SYSTEM_PROMPTS } from '../../lib/presets';
 import { clamp, int, ms, one } from '../../lib/format';
 import { Field, Quote, CheckCard, type Check } from './CheckCard';
 import { NumberField } from '../NumberField';
 import { useLiveCheck, type Suite } from '../../hooks/useLiveCheck';
 
-type Size = '450' | '900' | '1300';
+type Size = keyof typeof LONG_SYSTEM_PROMPTS;
 
 interface Result {
   coldMs: number;
   warmMs: number;
   followMs: number;
-  speedup: number;
-  cachedTokens: number;
   promptTokens: number;
   cacheMb: number;
   checks: Check[];
@@ -22,12 +20,12 @@ interface Result {
 }
 
 export function PrefixCacheCheck({ suite }: { suite: Suite }) {
-  const [size, setSize] = useState<Size>('450');
+  const [size, setSize] = useState<Size>('400');
   const [maxTokens, setMaxTokens] = useState(32);
   const [minSpeedup, setMinSpeedup] = useState(3);
 
   const check = useLiveCheck<Result>(suite, 'prefix', async () => {
-    const system = CACHE_BENCHMARK_PROMPTS[size].content;
+    const system = LONG_SYSTEM_PROMPTS[size];
     const need = clamp(minSpeedup, 2, 10, 3);
     const base = { max_tokens: Math.round(clamp(maxTokens, 16, 64, 32)), temperature: 0, top_k: 40, top_p: 0.9, use_prefix_cache: true, debug: true };
     const ask = (q: string) =>
@@ -59,7 +57,7 @@ export function PrefixCacheCheck({ suite }: { suite: Suite }) {
     return {
       passed: checks.every((c) => c.ok),
       result: {
-        coldMs, warmMs, followMs: follow.sasta?.ttft_ms ?? 0, speedup, cachedTokens: cached,
+        coldMs, warmMs, followMs: follow.sasta?.ttft_ms ?? 0,
         promptTokens: warm.sasta?.prompt_tokens ?? 0, cacheMb: live.prefix_cache.memory_mb,
         checks, coldText, warmText,
       },
@@ -77,9 +75,9 @@ export function PrefixCacheCheck({ suite }: { suite: Suite }) {
         <>
           <Field id="pc-size" label="System prompt size">
             <select id="pc-size" className="input" value={size} disabled={suite.busy} onChange={(e) => setSize(e.target.value as Size)}>
-              <option value="450">about 450 tokens</option>
-              <option value="900">about 900 tokens</option>
-              <option value="1300">about 1,300 tokens</option>
+              <option value="400">about 400 tokens</option>
+              <option value="800">about 800 tokens</option>
+              <option value="1150">about 1,150 tokens</option>
             </select>
           </Field>
           <NumberField id="pc-max" label="Max tokens" value={maxTokens} min={16} max={64} step={8} disabled={suite.busy} onChange={setMaxTokens} />

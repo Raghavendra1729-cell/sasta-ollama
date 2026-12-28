@@ -1,15 +1,4 @@
-export type SystemPromptPresetId = 'none' | 'short' | 'long450';
-
-export interface SystemPromptPreset {
-  id: SystemPromptPresetId;
-  label: string;
-  content: string;
-}
-
-export const SHORT_SYSTEM_PROMPT =
-  'You are a concise, helpful assistant.';
-
-export const LONG_450_SYSTEM_PROMPT = `You are a helpful assistant. The reference text below is an operating manual for a household bread maker.
+const MANUAL_400 = `You are a helpful assistant. The reference text below is an operating manual for a household bread maker.
 
 Hearthline B20 Bread Maker Manual:
 1. Placement and Electrical Setup:
@@ -30,7 +19,7 @@ Hearthline B20 Bread Maker Manual:
 5. Loaf Weight and Crust Setting:
    - Choose the 700-gram or 900-gram loaf size before pressing start, then pick light, medium, or dark crust browning to match your kitchen preference.`;
 
-const EXTENDED_SYSTEM_APPENDIX = `
+const UP_TO_800 = `
 
 6. Delay Timer Operation:
    - The delay timer schedules baking up to thirteen hours ahead so a fresh loaf finishes right before breakfast or dinner.
@@ -49,7 +38,7 @@ const EXTENDED_SYSTEM_APPENDIX = `
    - Unplug the unit and wait until the baking chamber is completely cool before wiping the exterior and viewing window with a soft damp cloth.
    - Wash the pan and paddle by hand in warm soapy water, then dry the outer drive coupling thoroughly with a clean towel; never submerge the pan base or place any parts in a dishwasher.`;
 
-const EXTRA_BENCHMARK_SECTION = `
+const UP_TO_1150 = `
 
 10. Storage and Routine Care:
    - Store the bread maker upright with the lid propped slightly open for an hour after cleaning so lingering moisture dries out.
@@ -67,13 +56,17 @@ const EXTRA_BENCHMARK_SECTION = `
    - Never cover the steam vents on the lid with towels or foil, and keep hands and faces clear of the vents while baking is active.
    - Replace the kneading paddle or baking pan if the nonstick coating peels or the drive seal leaks water into the heating chamber.`;
 
-export const LONG_900_SYSTEM_PROMPT = `${LONG_450_SYSTEM_PROMPT}${EXTENDED_SYSTEM_APPENDIX}`;
-export const LONG_1300_SYSTEM_PROMPT = `${LONG_450_SYSTEM_PROMPT}${EXTENDED_SYSTEM_APPENDIX}${EXTRA_BENCHMARK_SECTION}`;
+// The sizes are tokens, counted with the model's tokenizer.
+export const LONG_SYSTEM_PROMPTS = {
+  '400': MANUAL_400,
+  '800': MANUAL_400 + UP_TO_800,
+  '1150': MANUAL_400 + UP_TO_800 + UP_TO_1150,
+};
 
-export const PLAYGROUND_SYSTEM_PRESETS: SystemPromptPreset[] = [
+export const PLAYGROUND_SYSTEM_PRESETS = [
   { id: 'none', label: 'None', content: '' },
-  { id: 'short', label: 'Short', content: SHORT_SYSTEM_PROMPT },
-  { id: 'long450', label: 'Long (~450 tok)', content: LONG_450_SYSTEM_PROMPT },
+  { id: 'short', label: 'Short', content: 'You are a concise, helpful assistant.' },
+  { id: 'long', label: 'Long (about 400 tokens)', content: MANUAL_400 },
 ];
 
 export const QUICK_PROMPTS: string[] = [
@@ -81,12 +74,6 @@ export const QUICK_PROMPTS: string[] = [
   'Write a haiku about monsoon rain.',
   'Name three uses of a stack.',
 ];
-
-export const CACHE_BENCHMARK_PROMPTS: Record<'450' | '900' | '1300', { label: string; content: string }> = {
-  '450': { label: '~450 tok', content: LONG_450_SYSTEM_PROMPT },
-  '900': { label: '~900 tok', content: LONG_900_SYSTEM_PROMPT },
-  '1300': { label: '~1,300 tok', content: LONG_1300_SYSTEM_PROMPT },
-};
 
 export const LOAD_PROMPTS: string[] = [
   'Explain in about 100 words how sourdough starter ferments dough and gives bread its flavor.',

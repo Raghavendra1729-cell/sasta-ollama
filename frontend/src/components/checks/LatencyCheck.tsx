@@ -15,8 +15,6 @@ interface Result {
   slo: number;
   tps: number;
   samples: number[];
-  validProbs: number;
-  probSteps: number;
   checks: Check[];
 }
 
@@ -63,7 +61,7 @@ export function LatencyCheck({ suite }: { suite: Suite }) {
       passed: checks.every((c) => c.ok),
       result: {
         ttft: stats?.ttft_ms ?? 0, tpot: stats?.tpot_ms ?? 0, p50: percentile(samples, 50) ?? 0, p95,
-        max: sorted.length ? sorted[sorted.length - 1] : 0, slo: limit, tps, samples, validProbs, probSteps, checks,
+        max: sorted.length ? sorted[sorted.length - 1] : 0, slo: limit, tps, samples, checks,
       },
     };
   });

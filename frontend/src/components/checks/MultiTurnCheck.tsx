@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { chatOnce, clearPrefixCache } from '../../api/client';
-import { CACHE_BENCHMARK_PROMPTS } from '../../lib/presets';
+import { LONG_SYSTEM_PROMPTS } from '../../lib/presets';
 import { clamp, int, ms } from '../../lib/format';
 import { Field, Quote, CheckCard, type Check } from './CheckCard';
 import { NumberField } from '../NumberField';
@@ -14,13 +14,13 @@ interface Result {
 
 export function MultiTurnCheck({ suite }: { suite: Suite }) {
   const [codeWord, setCodeWord] = useState('BLUE-42');
-  const [size, setSize] = useState<'450' | '900'>('450');
+  const [size, setSize] = useState<'400' | '800'>('400');
   const [maxTokens, setMaxTokens] = useState(32);
 
   const check = useLiveCheck<Result>(suite, 'multiturn', async () => {
     const code = codeWord.trim() || 'BLUE-42';
     const base = { max_tokens: Math.round(clamp(maxTokens, 16, 64, 32)), temperature: 0, top_k: 40, top_p: 0.9, use_prefix_cache: true, debug: true };
-    const system = { role: 'system' as const, content: CACHE_BENCHMARK_PROMPTS[size].content };
+    const system = { role: 'system' as const, content: LONG_SYSTEM_PROMPTS[size] };
     const user1 = { role: 'user' as const, content: `Remember this exact verification code: ${code}. Reply with just OK.` };
     const user2 = { role: 'user' as const, content: 'What exact verification code did I just give you? Reply with only the code.' };
 
@@ -54,9 +54,9 @@ export function MultiTurnCheck({ suite }: { suite: Suite }) {
             <input id="mt-code" className="input num" value={codeWord} disabled={suite.busy} onChange={(e) => setCodeWord(e.target.value)} />
           </Field>
           <Field id="mt-size" label="System prompt size">
-            <select id="mt-size" className="input" value={size} disabled={suite.busy} onChange={(e) => setSize(e.target.value as '450' | '900')}>
-              <option value="450">about 450 tokens</option>
-              <option value="900">about 900 tokens</option>
+            <select id="mt-size" className="input" value={size} disabled={suite.busy} onChange={(e) => setSize(e.target.value as '400' | '800')}>
+              <option value="400">about 400 tokens</option>
+              <option value="800">about 800 tokens</option>
             </select>
           </Field>
           <NumberField id="mt-max" label="Max tokens" value={maxTokens} min={16} max={64} step={8} disabled={suite.busy} onChange={setMaxTokens} />
