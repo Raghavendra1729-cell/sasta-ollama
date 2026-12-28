@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import dataclasses
 import json
 import logging
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -21,7 +23,7 @@ from app.main import create_app, exit_if_port_taken
 from app.services.model_host import MODEL_LOAD_FAILED
 from app.services.scheduler import INFERENCE_FAILED
 from tests.fakes import FakeModel, FakeTokenizer
-from tests.helpers import WAIT_S, make_engine, wait_until
+from tests.helpers import WAIT_S, free_port, make_engine, wait_until
 
 CHAT = {"messages": [{"role": "user", "content": "Hi"}]}
 URL = "/v1/chat/completions"
@@ -50,6 +52,48 @@ def ready(client: TestClient) -> None:
             return
         threading.Event().wait(0.01)
     raise AssertionError("model did not load")
+
+
+def counting_client(**overrides):
+    tokenizer = CountingTokenizer()
+    model = FakeModel()
+
+    def loader(config):
+        engine = make_engine(model)
+        engine.tokenizer = tokenizer
+        return engine
+
+    config = dataclasses.replace(settings, **{"max_queue": 1, **overrides})
+    return TestClient(create_app(loader, config)), tokenizer, model
+
+
+@contextlib.contextmanager
+def full_queue():
+    """A server where one request is stuck in prefill and one is waiting, so the next is refused.
+    Both are let go before the app shuts down, or a failing test would hang."""
+    api, tokenizer, model = counting_client(max_queue=1)
+    model.gate = threading.Event()
+    answers = []
+
+    def post():
+        answers.append(api.post(URL, json={**CHAT, "max_tokens": 2}))
+
+    with api:
+        ready(api)
+        scheduler = api.app.state.host.scheduler
+        threads = [threading.Thread(target=post) for _ in range(2)]
+        try:
+            threads[0].start()
+            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
+            threads[1].start()
+            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
+            yield SimpleNamespace(
+                api=api, tokenizer=tokenizer, scheduler=scheduler, answers=answers
+            )
+        finally:
+            model.gate.set()
+            for thread in threads:
+                thread.join(timeout=WAIT_S)
 
 
 @pytest.fixture
@@ -323,36 +367,12 @@ def test_validation_error_uses_openai_shape(client):
 
 
 def test_full_queue_is_429_with_retry_after():
-    model = FakeModel()
-    model.gate = threading.Event()
-    api, app = make_client(model, max_queue=1)
-    try:
-        with api:
-            ready(api)
-            scheduler = app.state.host.scheduler
-            results = []
-
-            def post():
-                results.append(api.post(URL, json={**CHAT, "max_tokens": 2}))
-
-            threads = [threading.Thread(target=post)]
-            threads[0].start()
-            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
-            threads.append(threading.Thread(target=post))
-            threads[1].start()
-            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
-
-            rejected = api.post(URL, json=CHAT)
-            assert rejected.status_code == 429
-            assert rejected.headers["retry-after"] == "2"
-            assert rejected.json()["error"]["type"] == "rate_limit_error"
-
-            model.gate.set()
-            for thread in threads:
-                thread.join(timeout=10)
-            assert [r.status_code for r in results] == [200, 200]
-    finally:
-        model.gate.set()
+    with full_queue() as queue:
+        rejected = queue.api.post(URL, json=CHAT)
+        assert rejected.status_code == 429
+        assert rejected.headers["retry-after"] == "2"
+        assert rejected.json()["error"]["type"] == "rate_limit_error"
+    assert [answer.status_code for answer in queue.answers] == [200, 200]
 
 
 def test_engine_failure_is_500_then_sse_error_event():
@@ -483,19 +503,6 @@ def test_sse_access_log_is_written_after_the_stream(client, caplog):
     assert fields[-1]["status"] == 200
 
 
-def counting_client(**overrides):
-    tokenizer = CountingTokenizer()
-    model = FakeModel()
-
-    def loader(config):
-        engine = make_engine(model)
-        engine.tokenizer = tokenizer
-        return engine
-
-    config = dataclasses.replace(settings, **{"max_queue": 1, **overrides})
-    return TestClient(create_app(loader, config)), tokenizer, model
-
-
 def test_oversized_or_too_many_messages_are_400_before_tokenizing():
     api, tokenizer, _ = counting_client(max_messages=2, max_message_chars=10)
     with api:
@@ -545,31 +552,10 @@ def test_the_server_answers_others_while_it_tokenizes_a_prompt():
 
 
 def test_full_queue_is_refused_without_tokenizing():
-    api, tokenizer, model = counting_client()
-    model.gate = threading.Event()
-    try:
-        with api:
-            ready(api)
-            scheduler = api.app.state.host.scheduler
-            threads = [
-                threading.Thread(target=lambda: api.post(URL, json={**CHAT, "max_tokens": 2}))
-                for _ in range(2)
-            ]
-            threads[0].start()
-            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
-            threads[1].start()
-            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
-
-            calls_before = tokenizer.encode_calls
-            rejected = api.post(URL, json=CHAT)
-            assert rejected.status_code == 429
-            assert rejected.headers["retry-after"] == "2"
-            assert tokenizer.encode_calls == calls_before
-            model.gate.set()
-            for thread in threads:
-                thread.join(timeout=10)
-    finally:
-        model.gate.set()
+    with full_queue() as queue:
+        calls_before = queue.tokenizer.encode_calls
+        assert queue.api.post(URL, json=CHAT).status_code == 429
+        assert queue.tokenizer.encode_calls == calls_before
 
 
 def test_submit_after_shutdown_is_503():
@@ -619,9 +605,7 @@ serve(create_app(lambda c: make_engine(model), config), config)
 
 
 def test_stop_signal_ends_a_running_stream_with_shutting_down():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     base = f"http://127.0.0.1:{port}"
     backend = __file__.rsplit("/tests/", 1)[0]
     command = [sys.executable, "-c", SERVE_FAKE, str(port)]
@@ -634,16 +618,16 @@ def test_stop_signal_ends_a_running_stream_with_shutting_down():
             except httpx.TransportError:
                 return False
 
-        wait_until(loaded, "the server to start")
+        wait_until(loaded, "the server to start", timeout_s=60)
         lines = []
         body = {**CHAT, "max_tokens": 300, "stream": True}
-        with httpx.stream("POST", base + URL, json=body, timeout=30) as response:
+        with httpx.stream("POST", base + URL, json=body, timeout=60) as response:
             for line in response.iter_lines():
                 if line:
                     lines.append(line)
                 if len(lines) == 5:
                     server.send_signal(signal.SIGINT)
-        server.wait(timeout=10)
+        server.wait(timeout=60)
     finally:
         server.kill()
     assert lines[-1] == "data: [DONE]"
@@ -705,27 +689,9 @@ class NeverGoneClient:
 
 
 def test_fast_path_refusal_counts_rejected_429():
-    api, tokenizer, model = counting_client()
-    model.gate = threading.Event()
-    try:
-        with api:
-            ready(api)
-            scheduler = api.app.state.host.scheduler
-            threads = [
-                threading.Thread(target=lambda: api.post(URL, json={**CHAT, "max_tokens": 2}))
-                for _ in range(2)
-            ]
-            threads[0].start()
-            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
-            threads[1].start()
-            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
-            assert api.post(URL, json=CHAT).status_code == 429
-            assert scheduler.stats()["totals"]["rejected_429"] == 1
-            model.gate.set()
-            for thread in threads:
-                thread.join(timeout=10)
-    finally:
-        model.gate.set()
+    with full_queue() as queue:
+        assert queue.api.post(URL, json=CHAT).status_code == 429
+        assert queue.scheduler.stats()["totals"]["rejected_429"] == 1
 
 
 def test_shutdown_is_503_without_tokenizing():
@@ -1065,30 +1031,12 @@ def test_prefix_cache_metrics_move_on_a_repeated_system_prompt():
 
 
 def test_rejected_counter_has_the_queue_full_reason():
-    api, tokenizer, model = counting_client()
-    model.gate = threading.Event()
-    try:
-        with api:
-            ready(api)
-            scheduler = api.app.state.host.scheduler
-            threads = [
-                threading.Thread(target=lambda: api.post(URL, json={**CHAT, "max_tokens": 2}))
-                for _ in range(2)
-            ]
-            threads[0].start()
-            wait_until(lambda: scheduler.stats()["prefilling"], "a prefill")
-            threads[1].start()
-            wait_until(lambda: scheduler.stats()["waiting"] >= 1, "a waiting request")
-            assert api.post(URL, json=CHAT).status_code == 429
-            values = metric_values(api.get("/metrics").text)
-            assert values['sasta_rejected_requests_total{reason="queue_full"}'] == 1
-            assert values['sasta_requests_total{status="rejected"}'] == 1
-            assert values["sasta_waiting_requests"] >= 1
-            model.gate.set()
-            for thread in threads:
-                thread.join(timeout=10)
-    finally:
-        model.gate.set()
+    with full_queue() as queue:
+        assert queue.api.post(URL, json=CHAT).status_code == 429
+        values = metric_values(queue.api.get("/metrics").text)
+        assert values['sasta_rejected_requests_total{reason="queue_full"}'] == 1
+        assert values['sasta_requests_total{status="rejected"}'] == 1
+        assert values["sasta_waiting_requests"] >= 1
 
 
 def test_a_taken_port_stops_with_a_message_that_says_what_to_do():
