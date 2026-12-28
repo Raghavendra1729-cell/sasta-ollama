@@ -2,13 +2,13 @@
 PYTHON := .venv/bin/python
 PYTHON_BIN ?= python3.13
 
-.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare compare-servers readme-numbers prefix-check join-pause demo-load demo record-demo monitoring-up monitoring-down
+.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare compare-servers readme-numbers same-answers prefix-check join-pause demo-load demo record-demo monitoring-up monitoring-down
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
 
 check-tools:
-	@test "$$(uname -sm)" = "Darwin arm64" || (echo "This needs an Apple Silicon Mac: the model runs on MLX."; exit 1)
+	@test "$$(uname -sm)" = "Darwin arm64" || (echo "This server is made for an Apple Silicon Mac."; exit 1)
 	@command -v $(PYTHON_BIN) >/dev/null || (echo "$(PYTHON_BIN) not found. Install Python 3.13, or pass PYTHON_BIN=/path/to/python3.13"; exit 1)
 	@command -v npm >/dev/null || (echo "npm not found. Install Node 24."; exit 1)
 
@@ -53,11 +53,14 @@ loadtest: ## Load test the running server, extra args via ARGS="--scenario long-
 loadtest-compare: ## Compare saved load test results side by side
 	$(PYTHON) scripts/loadtest.py --compare bench/results/*.json
 
-compare-servers: check-setup ## Load test my server and mlx_lm.server in turns, up to 45 minutes (needs a quiet Mac)
+compare-servers: check-setup ## Load test my server and mlx_lm.server in turns, about 30 minutes (needs a quiet Mac)
 	caffeinate -i $(PYTHON) scripts/compare_servers.py
 
 readme-numbers: ## Draw the chart in the README and print its table, from the result files
 	$(PYTHON) scripts/readme_numbers.py
+
+same-answers: check-setup ## Compare 48 answers with batching off and on, token by token (loads the real model)
+	$(PYTHON) scripts/same_answers.py
 
 prefix-check: ## Compare cold and warm time to first token with a long shared prompt
 	$(PYTHON) scripts/prefix_cache_check.py

@@ -1,0 +1,100 @@
+{
+ "label": "same-answers",
+ "date": "2026-12-29T04:28:44+05:30",
+ "model": "mlx-community/Qwen2.5-3B-Instruct-4bit",
+ "machine": {
+  "cpu": "Apple M2",
+  "macos": "27.2.1",
+  "power": "Now drawing from 'AC Power'",
+  "load_average": [
+   2.61,
+   2.59,
+   2.66
+  ],
+  "mlx": "0.32.5",
+  "mlx-lm": "0.32.2",
+  "transformers": "5.26.0"
+ },
+ "questions_sha256": "2330e356746e",
+ "questions": 48,
+ "users": 8,
+ "sampling": {
+  "temperature": 0,
+  "max_tokens": 128
+ },
+ "tokens": 6002,
+ "median_batch_size": 8,
+ "same": 41,
+ "differences": [
+  {
+   "question": "I am working on a homework problem where I need to find the shortest path between two cities on a road map with only positive distances. My friend suggested breadth first search, while our textbook chapter covers Dijkstra. Why does plain breadth first search fail on weighted roads, and how does Dijkstra guarantee the shortest distance?",
+   "token": 118,
+   "alone": " ensures",
+   "batched": " visits",
+   "p": [
+    0.1843,
+    0.1815
+   ]
+  },
+  {
+   "question": "What makes an algorithm greedy, and when can it give suboptimal answers?",
+   "token": 1,
+   "alone": "A",
+   "batched": "An",
+   "p": [
+    0.5009,
+    0.4932
+   ]
+  },
+  {
+   "question": "Why should a C++ base class with virtual methods have a virtual destructor?",
+   "token": 68,
+   "alone": " created",
+   "batched": " instantiated",
+   "p": [
+    0.2628,
+    0.2628
+   ]
+  },
+  {
+   "question": "I keep confusing pointers and references when passing objects into C++ functions. What are the main practical differences between a pointer parameter and a reference parameter?",
+   "token": 18,
+   "alone": " data",
+   "batched": " function",
+   "p": [
+    0.1779,
+    0.1752
+   ]
+  },
+  {
+   "question": "Sometimes a process in Linux stays listed as a zombie in ps output. What is a zombie process, and how does the system clean it up?",
+   "token": 67,
+   "alone": " is",
+   "batched": " the",
+   "p": [
+    0.228,
+    0.2245
+   ]
+  },
+  {
+   "question": "What does database normalization try to prevent in relational tables?",
+   "token": 33,
+   "alone": ".",
+   "batched": ",",
+   "p": [
+    0.299,
+    0.2944
+   ]
+  },
+  {
+   "question": "I wrote a bash script to back up a folder, saved it as backup.sh, and ran ./backup.sh, but Linux gave me a permission denied error even though I own the file. When I ran bash backup.sh instead, it worked right away. Why did those two commands behave differently, and what chmod command fixes ./backup.sh?",
+   "token": 2,
+   "alone": " behavior",
+   "batched": " difference",
+   "p": [
+    0.3518,
+    0.3464
+   ]
+  }
+ ]
+}
