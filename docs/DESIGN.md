@@ -1,6 +1,6 @@
 # Design
 
-A FastAPI server runs `mlx-community/Qwen2.5-3B-Instruct-4bit` on the Mac's GPU through MLX. The prefill and decode loop, the batch KV cache, the prefix cache and the OpenAI-compatible API are my code; the Qwen2 model code and the tokenizer are mlx-lm's. A React UI is served from the same port. The reasons behind each choice are in [DECISIONS.md](DECISIONS.md).
+A FastAPI server runs `mlx-community/Qwen2.5-3B-Instruct-4bit` on the Mac's GPU through MLX. The Qwen2 model code and the tokenizer are mlx-lm's. The loop, the batch KV cache, the prefix cache and the OpenAI-compatible API are mine. A React UI is served from the same port. The reasons behind each choice are in [DECISIONS.md](DECISIONS.md).
 
 ## The parts
 
@@ -25,7 +25,7 @@ Three kinds of threads share the work, and only the GPU thread touches the model
 
 | Under `backend/app/` | What it does |
 |---|---|
-| `api/` | Everything HTTP: routes, checks that answer with a status code, SSE, client disconnect, body size, request id, shared secret |
+| `api/` | Everything HTTP: routes, checks, SSE, body size, request id, shared secret |
 | `services/scheduler.py` | The loop. Nothing in `services/` ever sees HTTP |
 | `services/engine.py`, `batch.py` | Model calls and prefill, the batch cache |
 | `services/sampler.py`, `stops.py` | Picking tokens, text and stop strings |
@@ -71,9 +71,7 @@ sequenceDiagram
 
 The 200 goes out before the first token exists. So a problem found by a check is a normal HTTP error, and a problem after that point is an error event inside the stream. Without `stream`, the route collects the same events and answers once with JSON.
 
-- **Checks before any work.** Middleware gives the request an id and stops a body that is too big. A fixed list of fields that would change the answer gets 400 (`unsupported_parameter`), and any other unknown field is ignored. A full queue is refused with 429 before any tokenizing, and `submit` looks at the queue again because it may have filled up in the meantime.
-- **Prefix key.** If the prompt starts with a system message, that message's tokens become the key for the prefix cache.
-- **Context limit.** A prompt that does not fit gets 400. If only the answer does not fit, `max_tokens` is lowered.
+- **Checks.** The cheap ones come first, and tokenizing runs in a worker thread ([D14](DECISIONS.md#d14-cheap-checks-before-tokenizing)). `submit` looks at the queue once more, because it may have filled up in the meantime.
 - **Way back.** The GPU thread hands each event over with `loop.call_soon_threadsafe` and never waits for the client.
 - **Client gone.** With `stream`, a closed connection stops the response generator, and that sets the cancel flag at once. Without it, the route looks for a closed connection every 0.25 s. A cancelled request that is still waiting or in prefill is dropped too.
 
@@ -120,40 +118,23 @@ flowchart TB
     Z -->|"next turn"| S
 ```
 
-Every turn that reads prompt tokens also runs a decode step for the rows in the batch, so a long prompt never stops the running rows for more than one chunk at a time.
+Every turn that reads prompt tokens also runs a decode step, so a long prompt never stops the running rows for more than one chunk at a time.
 
-- **Admit.** This happens only when nothing is in prefill and a slot is free. Requests are taken in order of arrival while they fit the free slots and the prefill budget (rows times the longest part still to read; 512 positions, or 128 while other rows are writing) and share the same prefix-cache situation. At least one is always taken, so a prompt over the budget is read alone in chunks.
-- **Prefill.** Step n, if one is in flight, is sent first, so a slow pass never holds back tokens that are already computed. Prefill covers every prompt token except the last, and only the cache is evaluated, so the output head never runs. The last prompt token becomes the new row's input for the next decode step.
-- **Decode, one step ahead.** Step n+1 starts from step n's tokens while they are still an `mx.array`, plus the last prompt token of any row that just joined. Then one `.tolist()` reads step n, and each row is detokenized and checked for stop strings, EOS, `max_tokens` and cancel while the GPU works. Rows that finished or were cancelled leave the batch and the step in flight.
+- **Admit.** Only when nothing is in prefill and a slot is free. Requests are taken in order of arrival while they fit the free slots and the prefill budget, which is rows times the longest part still to read: 512 positions, or 128 while other rows are writing. In one group all start from the same cached system prompt, or none does. At least one request is always taken, so a prompt over the budget is read alone in chunks.
+- **Prefill.** Step n, if one is in flight, is sent first, so a slow pass never holds back tokens that are already computed. Then the pass reads every prompt token except the last, which becomes the new row's input for the next decode step ([D3](DECISIONS.md#d3-prefill-never-computes-the-output-head)).
+- **Decode, one step ahead.** Step n+1 starts from step n's tokens while they are still an `mx.array`, plus the last prompt token of any row that joined. Then one `.tolist()` reads step n, and while the GPU works each token becomes text and is checked for stop strings, the end token, `max_tokens` and cancel. Rows that are finished leave the batch ([D4](DECISIONS.md#d4-decode-runs-one-step-ahead-of-the-cpu)).
 - **Sleep.** The thread waits on a condition variable, and `submit` wakes it.
 
-A step is one forward pass of shape `(rows, 1)` and one sampling graph for all rows (`sampler.sample_batch`: greedy, temperature, top-k, top-p, and top-5 only when a row asked for `debug`). MLX's pool of freed arrays is capped at 1 GB when the engine loads.
+A decode step is one forward pass of shape `(rows, 1)` and one sampling graph for all rows ([D5](DECISIONS.md#d5-one-sampling-graph-for-the-whole-batch)).
 
-## States of a request
-
-```mermaid
-stateDiagram-v2
-    state "In the scheduler" as Held {
-        [*] --> Waiting: submit
-        Waiting --> Prefilling: admitted
-        Prefilling --> Waiting: group no longer fits
-        Prefilling --> Active: prompt read
-        Active --> [*]: stop or length
-    }
-    Held --> Finished: answer complete
-    Held --> Cancelled: client left
-    Held --> Failed: error or shutdown
-```
-
-Waiting, prefilling and active are the scheduler's three lists (`_waiting`, `_prefilling`, `_active`), and `/v1/stats` shows them. A request can be cancelled or fail in any of the three. The way back to waiting is rare and is explained under [Prefix cache](#prefix-cache). A request ends exactly once: with a `DoneEvent` whose `finish_reason` is `stop`, `length` or `cancelled`, or with an `ErrorEvent`. A request that gets 429 never enters the queue, so it has no state here.
+A request is in one of three lists, `_waiting`, `_prefilling` or `_active`, and `/v1/stats` shows them. It can be cancelled or fail in each of them. It ends exactly once: with a `DoneEvent` whose `finish_reason` is `stop`, `length` or `cancelled`, or with an `ErrorEvent`.
 
 ## The batch KV cache
 
-The model's attention code (mlx-lm's Qwen2) touches its cache through three things: `offset` (fed to RoPE), `update_and_fetch(keys, values)`, and `make_mask(N)` on the first layer. `BatchLayerCache` provides exactly those for one layer:
+The model's attention code touches its cache through three things, and `BatchLayerCache` provides exactly those for one layer:
 
-- `keys`, `values`: `(rows, 2 heads, columns, 128)`, float16 on the real model. All rows share the column count; shorter rows are padded on the left.
-- `left_pad[row]`: padding columns in front of the row. A row's real length is `length - left_pad[row]`.
-- `offset`: an array of real lengths, one per row. `mx.fast.rope` accepts an array offset, so each row's new token gets the position it would have alone.
+- `offset`: an array with each row's real length. `mx.fast.rope` accepts an array, so each row's new token gets the position it would have alone. That is also why any row can start from a cached system prompt.
+- `update_and_fetch(keys, values)`: adds the new column on the right. The arrays have the shape `(rows, 2 heads, columns, 128)`, float16 on the real model.
 - `make_mask(1)`: `(rows, 1, 1, columns + 1)` booleans, false on each row's padding. It is one column wider because the new token's column is appended before attention. Only decode uses it; prefill runs on a plain mlx-lm cache.
 
 Example with three rows of real lengths 3, 7 and 5 (`.` is padding, `x` a real token):
@@ -164,15 +145,18 @@ row 1   x x x x x x x     left_pad 0, offset 7
 row 2   . . x x x x x     left_pad 2, offset 5
 ```
 
-The padding costs memory, and [D1](DECISIONS.md#d1-my-own-batch-kv-cache-left-padding-a-position-per-row) says how much. Adding a row: if it is shorter than the batch, pad it on the left; if longer, pad every existing row on the left by the difference. Removing rows: drop them, then cut off any padding columns that every remaining row now has. `Batch` does this across all 36 layers, building the new arrays first and assigning them only when every layer is done. The new arrays stay lazy and are computed with the next decode step.
+- **Adding a row.** If it is shorter than the batch, pad it on the left. If it is longer, pad every existing row on the left by the difference.
+- **Removing rows.** Drop them, then cut off the padding columns that every remaining row now has.
+
+`Batch` does this across all 36 layers, building the new arrays first and assigning them only when every layer is done. They stay lazy and are computed with the next decode step. [D1](DECISIONS.md#d1-my-own-batch-kv-cache-left-padding-a-position-per-row) says what the padding costs.
 
 ## Group prefill
 
-Requests prefilled together are right-padded to the longest and run on one mlx-lm `KVCache` with batch size K (on a [prefix hit](#prefix-cache), it starts with the cached prefix in every row). The causal mask means a real token never sees the padding after it. Afterwards each row's real columns are cut out into a single-row cache, which `Batch.add_row` left-pads into the running batch like any other join.
+Requests that are read together are right-padded to the longest and run on one plain mlx-lm `KVCache`. The causal mask means a real token never sees the padding after it. Afterwards each row's real columns are cut out, and `Batch.add_row` left-pads them into the running batch like any other join. On a [prefix hit](#prefix-cache), the cached prefix is first repeated once per row.
 
 ## Prefix cache
 
-It keeps the KV cache of system prompts, so later requests with the same system prompt do not read it again. Requests that bring the same new system prompt at the same moment still read it together, in one pass. It is a thread-safe LRU, and the key is the tokens of the system message.
+It keeps the KV cache of system prompts, so later requests with the same system prompt do not read it again. The key is the tokens of the system message. A request without one, or with `use_prefix_cache` false, does not use the cache. Requests that bring the same new system prompt at the same moment still read it together, in one pass.
 
 ```mermaid
 flowchart TB
@@ -186,10 +170,8 @@ flowchart TB
     S -->|"over 8 entries or 512 MB:<br/>least recently used first"| X
 ```
 
-- Both kinds of miss save a copy and not a view, so an entry does not keep a whole group's arrays in memory.
-- On a hit in a group, the cached prefix is repeated once per row. If the entry is removed between admitting the group and reading it, and the full prompts no longer fit the budget, the group goes back to the front of the queue.
-- A request without a system message, or with `use_prefix_cache` false, does not use the cache.
-- Per-row positions in the batch cache are what make a cached entry usable by any row.
+- Both kinds of miss save a copy and not a view, so an entry does not keep a whole group's arrays in memory ([INCIDENTS.md](INCIDENTS.md#the-prefix-cache-held-more-memory-than-it-counted)).
+- If the entry is removed between admitting a group and reading it, and the full prompts no longer fit the budget, the group goes back to the front of the queue.
 
 ## When a part fails
 
