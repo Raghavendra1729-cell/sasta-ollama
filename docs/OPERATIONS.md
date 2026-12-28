@@ -1,6 +1,6 @@
 # Running and monitoring
 
-Sasta Ollama runs only on my Mac. The model runs on MLX, which needs the Apple GPU: a Linux container on a Mac cannot reach it, and a cloud VM does not have one. So there is no container image, no VM and no deploy workflow. My gateway and Diablo run on a VM, and neither has Sasta as a provider there. If the Mac is asleep, off or busy, Sasta is down or slow.
+Sasta Ollama runs only on my Mac. The model uses the Mac's GPU through MLX: a Linux container on a Mac cannot reach that GPU, and a cloud VM does not have one. So there is no container image and no VM. Only the [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) is online, as static files without a model ([D17](DECISIONS.md#d17-a-recorded-demo-and-no-hosted-model)). My gateway and Diablo run on a VM, and neither has Sasta as a provider there. If the Mac is asleep, off or busy, Sasta is down or slow.
 
 ## Run it
 
@@ -151,6 +151,7 @@ More about four of these:
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests.
 
-- `check` on macOS, because MLX needs Apple silicon: ruff, pytest on the fake model, `pip-audit`.
+- `check` on macOS, because the server is for Apple Silicon: ruff, pytest on the fake model, `pip-audit`.
 - `frontend` on Linux: the UI build, its tests, `npm audit --audit-level=high`.
+- `pages` on Linux, only on a push to `main` and only when the other two have passed: it publishes the recorded demo that `frontend` has built. It is the only job that may write to GitHub Pages, and no job may write to the repo.
 - The actions are pinned by commit sha, and Dependabot opens weekly update pull requests.

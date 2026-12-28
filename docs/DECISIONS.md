@@ -133,3 +133,15 @@ A prompt bigger than the budget is prefilled alone, one chunk per turn, with a d
 **Picked.** My server with batching on and off, and `mlx_lm.server` on the same model file. Every request in a run uses a different question from `bench/questions.txt`, so no server can answer from a cache of a repeated prompt; `mlx_lm.server` runs with `--prompt-cache-size 0` in the `distinct` scenario and with its default cache in `shared-system`, where reusing a shared prefix is fair. Tokens are counted for both servers by encoding the returned text with the model's tokenizer, because `mlx_lm.server`'s usage counts the final stop token and mine does not. Percentiles are only reported where the sample supports them. The servers take turns and every run starts on a cool Mac, because this one has no fan.
 
 **Alternative.** One server after the other, as in my test of 15 December: `mlx_lm.server` ran last, probably on a warm Mac, and got 90.7 tok/s with 8 users where it gets 130.2 in turns. Or every user sending the same few prompts, which is what the first version of my load test did. It let `mlx_lm.server` answer repeats from its whole-conversation cache while mine read them again, so those results are deleted ([INCIDENTS.md](INCIDENTS.md)). Comparing with Ollama would mix in a different model file and runtime.
+
+## D17. A recorded demo, and no hosted model
+
+**Picked.** The [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) is a folder of static files on GitHub Pages. It plays two runs that I recorded on my Mac, and CI builds it from `main` and publishes it.
+
+**What it means for a visitor.** You see what the server did, with the numbers of that run. You cannot ask a question of your own, and the page says that no model is running there.
+
+**Alternatives.**
+
+- Hosting the model. A rented GPU costs money every hour, and the free server that my other projects run on has none. I also wrote and measured this server for an Apple GPU only.
+- A tunnel to my Mac. The page would be down whenever the Mac sleeps, and strangers would use my laptop.
+- A video. Nobody can stop it at a word, and nobody can check its numbers.
