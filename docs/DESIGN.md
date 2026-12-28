@@ -6,34 +6,22 @@ A FastAPI server runs `mlx-community/Qwen2.5-3B-Instruct-4bit` on the Mac's GPU 
 
 ```mermaid
 flowchart TB
-    C["Client: UI, openai client or gateway"]
-    subgraph L["Event loop: api/"]
-        M["middleware.py<br/>request id, body size"]
-        R["chat.py<br/>checks, then JSON or SSE"]
-        H["system.py<br/>/health, /metrics, /v1/stats"]
-        M <--> R
-        M <--> H
-    end
-    subgraph W["Worker thread: services/"]
-        K["completions.py<br/>chat template, tokens, prefix key"]
-    end
-    subgraph T["GPU thread: services/"]
-        S["scheduler.py, stops.py<br/>the loop, text, stop strings"]
-        E["engine.py, sampler.py<br/>prefill, decode, pick a token"]
-        X[("prefix_cache.py<br/>system prompts")]
-        B[("batch.py<br/>KV cache, MAX_BATCH rows")]
-        S --> E
-        E <--> X
-        E <--> B
-    end
-    C <--> M
-    R <-->|"build the request"| K
-    R -->|"waiting queue, at most MAX_QUEUE"| S
-    S -->|"events, one asyncio queue per request"| R
-    H -.->|"counters, under a short lock"| S
+    C["Client: UI, openai<br/>client or gateway"]
+    L["Event loop, api/:<br/>middleware.py<br/>chat.py<br/>system.py"]
+    W["Worker thread:<br/>completions.py<br/>chat template,<br/>tokens, prefix key"]
+    G["GPU thread:<br/>scheduler.py<br/>engine.py<br/>sampler.py<br/>stops.py"]
+    X[("prefix_cache.py<br/>system prompts")]
+    B[("batch.py<br/>KV cache of the<br/>running rows")]
+    C <-->|"JSON or SSE"| L
+    L <-->|"build the request"| W
+    L -->|"waiting queue,<br/>at most MAX_QUEUE"| G
+    G -->|"events, one asyncio<br/>queue per request"| L
+    L -.->|"counters, under<br/>a short lock"| G
+    G <--> X
+    G <--> B
 ```
 
-Three threads share the work, and only the GPU thread touches the model. The two queues in the middle are the only way a request goes in and its tokens come out, so a slow client never holds up the GPU.
+Three kinds of threads share the work, and only the GPU thread touches the model. The two queues in the middle are the only way a request goes in and its tokens come out, so a slow client never holds up the GPU.
 
 | Under `backend/app/` | What it does |
 |---|---|
@@ -83,11 +71,11 @@ sequenceDiagram
 
 The 200 goes out before the first token exists. So a problem found by a check is a normal HTTP error, and a problem after that point is an error event inside the stream. Without `stream`, the route collects the same events and answers once with JSON.
 
-- **Checks before any work.** Middleware gives the request an id and stops a body that is too big. Fields that would change the answer and are not implemented get 400 (`unsupported_parameter`). A full queue is refused with 429 before any tokenizing, and `submit` looks at the queue again because it may have filled up in the meantime.
+- **Checks before any work.** Middleware gives the request an id and stops a body that is too big. A fixed list of fields that would change the answer gets 400 (`unsupported_parameter`), and any other unknown field is ignored. A full queue is refused with 429 before any tokenizing, and `submit` looks at the queue again because it may have filled up in the meantime.
 - **Prefix key.** If the prompt starts with a system message, that message's tokens become the key for the prefix cache.
 - **Context limit.** A prompt that does not fit gets 400. If only the answer does not fit, `max_tokens` is lowered.
 - **Way back.** The GPU thread hands each event over with `loop.call_soon_threadsafe` and never waits for the client.
-- **Client gone.** The route looks for a closed connection about every 0.25 s. A cancelled request that is still waiting or in prefill is dropped too.
+- **Client gone.** With `stream`, a closed connection stops the response generator, and that sets the cancel flag at once. Without it, the route looks for a closed connection every 0.25 s. A cancelled request that is still waiting or in prefill is dropped too.
 
 ## Joining and leaving a running batch
 
@@ -117,7 +105,7 @@ One thread owns the model and the batch. This is one turn:
 
 ```mermaid
 flowchart TB
-    S["Drop cancelled requests,<br/>admit what fits"] --> P{"Anything<br/>in prefill?"}
+    S["Drop cancelled<br/>requests, admit<br/>what fits"] --> P{"Anything<br/>in prefill?"}
     P -->|"yes"| E["Read and send<br/>step n"]
     E -->|"a group"| G["One padded pass<br/>for all of them"]
     E -->|"one request"| K["One chunk<br/>of its prompt"]
@@ -126,7 +114,7 @@ flowchart TB
     K -->|"more to read"| D
     J --> D{"Any rows<br/>to decode?"}
     P -->|"no"| D
-    D -->|"yes"| N["Start step n+1, read and send<br/>step n if not sent yet"]
+    D -->|"yes"| N["Start step n+1,<br/>read and send<br/>step n if it was<br/>not sent yet"]
     N --> Z["Sleep if there is<br/>nothing to do"]
     D -->|"no"| Z
     Z -->|"next turn"| S
@@ -176,7 +164,7 @@ row 1   x x x x x x x     left_pad 0, offset 7
 row 2   . . x x x x x     left_pad 2, offset 5
 ```
 
-Adding a row: if it is shorter than the batch, pad it on the left; if longer, pad every existing row on the left by the difference. Removing rows: drop them, then cut off any padding columns that every remaining row now has. `Batch` does this across all 36 layers, building the new arrays first and assigning them only when every layer is done. The new arrays stay lazy and are computed with the next decode step.
+The padding costs memory, and [D1](DECISIONS.md#d1-my-own-batch-kv-cache-left-padding-a-position-per-row) says how much. Adding a row: if it is shorter than the batch, pad it on the left; if longer, pad every existing row on the left by the difference. Removing rows: drop them, then cut off any padding columns that every remaining row now has. `Batch` does this across all 36 layers, building the new arrays first and assigning them only when every layer is done. The new arrays stay lazy and are computed with the next decode step.
 
 ## Group prefill
 
@@ -184,15 +172,15 @@ Requests prefilled together are right-padded to the longest and run on one mlx-l
 
 ## Prefix cache
 
-It keeps the KV cache of system prompts, so a system prompt that many requests share is read once. It is a thread-safe LRU, and the key is the tokens of the system message.
+It keeps the KV cache of system prompts, so later requests with the same system prompt do not read it again. Requests that bring the same new system prompt at the same moment still read it together, in one pass. It is a thread-safe LRU, and the key is the tokens of the system message.
 
 ```mermaid
 flowchart TB
     L{"System prompt<br/>in the cache?"}
     L -->|"hit"| H["Start from a copy,<br/>read only the rest"]
-    L -->|"miss, read alone"| A["Read up to the end of the system prompt,<br/>save, then read the rest"]
-    L -->|"miss, read in a group"| G["Read the whole prompts in one pass,<br/>then cut the system part out"]
-    A --> S[("Saved entry<br/>with its own memory")]
+    L -->|"miss, read alone"| A["Read the system<br/>prompt, save it,<br/>then read the rest"]
+    L -->|"miss, read in a group"| G["Read the whole<br/>prompts in one<br/>pass, then cut the<br/>system part out"]
+    A --> S[("Saved entry with<br/>its own memory")]
     G --> S
     S -->|"not used for 5 minutes"| X["Removed"]
     S -->|"over 8 entries or 512 MB:<br/>least recently used first"| X
@@ -211,7 +199,7 @@ flowchart TB
 | Full queue | 429 with `Retry-After: 2` | nothing |
 | Model not loaded, or loading failed | 503 with `Retry-After: 5` | the same for everyone; `/health` and `/metrics` still answer |
 | Client goes away | nothing | the row leaves the batch at the next step |
-| One row's own work (text, stop strings, sending) | an error event | the batch goes on |
+| One row's own work (text, stop strings) | an error event | the batch goes on |
 | A prefill pass | an error event for the requests in that pass | the running rows go on |
 | The shared decode or sampling step | an error event for every running row | the batch is reset and the loop goes on |
 | Shutdown | an error event with code `shutting_down` | the GPU loop stops at once and does not wait for open requests; new requests get 503 |
