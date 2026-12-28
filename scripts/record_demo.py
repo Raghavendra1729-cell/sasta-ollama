@@ -1,13 +1,11 @@
 """Records what the demo and the Load page play: the same 8 users with batching on and with
 batching off, and one Playground answer with the five most likely tokens of every step."""
 
-import argparse
 import asyncio
 import contextlib
 import json
 import time
 from datetime import datetime
-from pathlib import Path
 
 import httpx
 from loadtest import (
@@ -19,10 +17,13 @@ from loadtest import (
     percentile,
     run_command,
 )
-from quiet_mac import require_quiet_mac
-from servers import MODEL, ROOT, answered, asker, cool_down, running, sasta, single_user_speed
+from quiet_mac import require_quiet_mac, wait_until_cool
+from servers import MODEL, ROOT, answered, asker, running, sasta
 
+OUT = ROOT / "frontend" / "src" / "data" / "recordings"
 USERS = 8
+QUESTIONS_EACH = 3
+MAX_TOKENS = 128
 INTERVAL_S = 0.25
 FAILED_POLLS = 0.05
 PROMPT = "Explain in two sentences why a hash map lookup is fast."
@@ -142,40 +143,35 @@ def describe(name, requests):
     )
 
 
-async def record_all(each, max_tokens):
+async def record_all():
     about = {
         "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "machine": this_machine(),
         "model": MODEL,
     }
+    load = {"users": USERS, "requests_per_user": QUESTIONS_EACH, "max_tokens": MAX_TOKENS}
     questions = load_questions(ROOT / "bench" / "questions.txt")
-    by_user = [questions[number * each : (number + 1) * each] for number in range(USERS)]
+    by_user = [questions[n * QUESTIONS_EACH :][:QUESTIONS_EACH] for n in range(USERS)]
     tokenizer = load_tokenizer(MODEL)
     files = {}
-    normal = None
     async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10)) as client:
         for batching in ("on", "off"):
             server = sasta(batching)
             ask = asker(client, server, tokenizer)
             async with running(server, ask):
-                if normal is None:
-                    normal = await single_user_speed(ask)
-                    files["answer"] = {
-                        "format": 1,
-                        **about,
-                        **await record_answer(client, server.url),
-                    }
-                before = await cool_down(ask, normal, 10)
+                if batching == "on":
+                    answer = await record_answer(client, server.url)
+                    files["answer"] = {"format": 1, **about, **answer}
+                await wait_until_cool()
                 requests, frames = await record_run(
-                    ask, lambda url=server.url: fetch_stats(client, url), by_user, max_tokens
+                    ask, lambda url=server.url: fetch_stats(client, url), by_user, MAX_TOKENS
                 )
             check_run(batching, frames, USERS)
             files[f"batching-{batching}"] = {
                 "format": 2,
                 "batching": batching,
                 **about,
-                "load": {"users": USERS, "requests_per_user": each, "max_tokens": max_tokens},
-                "before": before,
+                "load": load,
                 "interval_ms": round(INTERVAL_S * 1000),
                 "requests": requests,
                 "frames": frames,
@@ -185,22 +181,13 @@ async def record_all(each, max_tokens):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--trial", metavar="DIR", help="a short try without the quiet check, written to DIR"
-    )
-    args = parser.parse_args()
-    if args.trial:
-        out, each, max_tokens = Path(args.trial), 1, 48
-    else:
-        require_quiet_mac()
-        out, each, max_tokens = ROOT / "frontend" / "src" / "data" / "recordings", 3, 128
-    files = asyncio.run(record_all(each, max_tokens))
-    out.mkdir(parents=True, exist_ok=True)
+    require_quiet_mac()
+    files = asyncio.run(record_all())
+    OUT.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
-        path = out / f"{name}.json"
+        path = OUT / f"{name}.json"
         path.write_text(json.dumps(data, separators=(",", ":")))
-        print(f"wrote {path}")
+        print(f"wrote {path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

@@ -90,7 +90,9 @@ def test_the_server_runs_with_its_defaults_and_only_for_this_mac(servers, monkey
     env = servers.sasta("off").env
     assert env["BATCHING"] == "off" and env["MODEL_ID"] == servers.MODEL
     assert env["HOST"] == "127.0.0.1" and env["SASTA_SKIP_DOTENV"] == "1"
-    assert "127.0.0.1" in servers.mlx_lm().command
+    other = servers.mlx_lm().command
+    assert other[other.index("--host") + 1] == "127.0.0.1"
+    assert other[other.index("--prompt-cache-size") + 1] == "0"
 
     monkeypatch.setenv("HOST", "0.0.0.0")
     monkeypatch.setenv("MAX_QUEUE", "1")
@@ -103,45 +105,6 @@ def test_the_server_runs_with_its_defaults_and_only_for_this_mac(servers, monkey
 
     with pytest.raises(SystemExit, match=r"\[None, None, 'set'\]"):
         asyncio.run(run())
-
-
-def cooling(servers, monkeypatch, speeds):
-    """Runs cool_down with a clock that only moves when it rests, on a Mac with these speeds."""
-    rests = []
-
-    async def rest(seconds):
-        rests.append(seconds)
-
-    async def speed(ask):
-        return speeds.pop(0) if len(speeds) > 1 else speeds[0]
-
-    monkeypatch.setattr(servers.asyncio, "sleep", rest)
-    monkeypatch.setattr(servers, "single_user_speed", speed)
-    return rests, asyncio.run(servers.cool_down(None, 40.0, 20))
-
-
-def test_a_mac_at_its_normal_speed_only_rests(servers, monkeypatch):
-    rests, note = cooling(servers, monkeypatch, [39.0])
-    assert rests == [20]
-    assert note == {"rested_s": 20, "check_tok_s": 39.0, "normal_tok_s": 40.0}
-
-
-def test_a_hot_mac_rests_until_one_request_is_fast_again(servers, monkeypatch):
-    rests, note = cooling(servers, monkeypatch, [30.0, 35.0, 38.5])
-    assert rests == [20, servers.RECHECK_S, servers.RECHECK_S]
-    assert note["rested_s"] == 20 + 2 * servers.RECHECK_S and note["check_tok_s"] == 38.5
-
-
-def test_waiting_for_a_cool_mac_has_a_limit_and_the_note_shows_it(servers, monkeypatch):
-    _, note = cooling(servers, monkeypatch, [30.0])
-    assert note["rested_s"] <= servers.LONGEST_REST_S and note["check_tok_s"] == 30.0
-
-
-def test_single_user_speed_stops_on_a_failed_request(servers):
-    with pytest.raises(SystemExit, match="http 503"):
-        asyncio.run(servers.single_user_speed(answering(NOT_READY)))
-    record = {**OK, "decode_tok_s": 43.2}
-    assert asyncio.run(servers.single_user_speed(answering(record))) == 43.2
 
 
 def test_start_limit_ends_a_server_that_never_answers(servers, monkeypatch):
