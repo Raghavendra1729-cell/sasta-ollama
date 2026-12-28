@@ -2,7 +2,7 @@
 PYTHON := .venv/bin/python
 PYTHON_BIN ?= python3.13
 
-.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare readme-numbers prefix-check join-pause demo-load demo record-demo monitoring-up monitoring-down
+.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare compare-servers readme-numbers prefix-check join-pause demo-load demo record-demo monitoring-up monitoring-down
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -52,6 +52,9 @@ loadtest: ## Load test the running server, extra args via ARGS="--scenario long-
 
 loadtest-compare: ## Compare saved load test results side by side
 	$(PYTHON) scripts/loadtest.py --compare bench/results/*.json
+
+compare-servers: check-setup ## Load test my server and mlx_lm.server in turns, up to 45 minutes (needs a quiet Mac)
+	caffeinate -i $(PYTHON) scripts/compare_servers.py
 
 readme-numbers: ## Draw the chart in the README and print its table, from the result files
 	$(PYTHON) scripts/readme_numbers.py
