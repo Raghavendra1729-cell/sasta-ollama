@@ -2,7 +2,7 @@
 PYTHON := .venv/bin/python
 PYTHON_BIN ?= python3.13
 
-.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check join-pause demo-load record-demo monitoring-up monitoring-down
+.PHONY: help check-tools check-setup setup start dev test test-gpu lint ui-build loadtest loadtest-compare prefix-check join-pause demo-load demo record-demo monitoring-up monitoring-down
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -61,6 +61,9 @@ join-pause: ## Measure how long one user's stream stops while a second user join
 
 demo-load: ## Send a short burst of chat requests to the running server so the Load page has something to show
 	cd frontend && npm run demo-load
+
+demo: ## Build the recorded demo (static files, no server needed) and open it on http://localhost:4173
+	cd frontend && npm run demo
 
 record-demo: check-setup ## Record the demo: 8 users with batching on and off, and one answer (needs a quiet Mac)
 	caffeinate -i $(PYTHON) scripts/record_demo.py

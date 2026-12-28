@@ -7,6 +7,8 @@
     "dev": "vite --port 5173",
     "build": "tsc && tsc -p tsconfig.node.json && vite build",
     "preview": "vite preview --port 4173",
+    "build:demo": "tsc && vite build --config vite.demo.config.ts",
+    "demo": "npm run build:demo && vite preview --config vite.demo.config.ts",
     "test": "vitest run",
     "demo-load": "node scripts/demo-load.ts"
   },
