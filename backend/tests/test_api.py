@@ -746,7 +746,7 @@ def test_explicit_nulls_use_the_defaults(client):
     assert response.json()["object"] == "chat.completion"
 
 
-def test_max_tokens_above_the_old_cap_is_accepted(client):
+def test_a_large_max_tokens_is_accepted(client):
     response = client.post(URL, json={**CHAT, "max_tokens": 5000})
     assert response.status_code == 200
 
