@@ -23,8 +23,8 @@ from app.services.scheduler import (
 
 router = APIRouter(prefix="/v1", tags=["Inference"], dependencies=[Depends(require_shared_secret)])
 
-
 DISCONNECT_CHECK_S = 0.25
+REFUSALS = (QueueFullError, SchedulerShutDownError, ContextTooLongError, PromptTooShortError)
 
 
 class EventReader:
@@ -41,7 +41,7 @@ class EventReader:
             if now - self._last_check >= DISCONNECT_CHECK_S:
                 self._last_check = now
                 if await self._request.is_disconnected():
-                    self._cancel.set()
+                    self.cancel()
                     return None
             remaining = DISCONNECT_CHECK_S - (time.monotonic() - self._last_check)
             if self._queue.empty():
@@ -57,6 +57,10 @@ class EventReader:
                     ready.append(self._queue.get_nowait())
                 except asyncio.QueueEmpty:
                     return ready
+
+    def cancel(self) -> None:
+        """Frees the row at the next step. Does nothing to a request that has finished."""
+        self._cancel.set()
 
 
 def make_emit(loop: asyncio.AbstractEventLoop, out_queue: asyncio.Queue):
@@ -86,87 +90,67 @@ def api_error(problem: Exception | ErrorEvent) -> ApiError:
     raise problem
 
 
-@router.post("/chat/completions")
-async def chat_completions(req: ChatRequest, request: Request, scheduler: Scheduler):
-    settings = request.app.state.settings
-    model_id = settings.model_id
-    check_request(req, settings)
+def sse_frames(event, fmt: CompletionFormat, include_usage: bool) -> list[str]:
+    if isinstance(event, ErrorEvent):
+        return [sse_error(event.message, event.code), SSE_DONE]
+    if isinstance(event, DoneEvent):
+        usage = [sse(fmt.usage_chunk(event))] if include_usage else []
+        return [sse(fmt.finish_chunk(event)), *usage, SSE_DONE]
+    chunk = fmt.token_chunk(event)
+    return [] if chunk is None else [sse(chunk)]
+
+
+async def stream_answer(events: EventReader, fmt: CompletionFormat, include_usage: bool):
     try:
-        scheduler.check_admission()
-    except (QueueFullError, SchedulerShutDownError) as exc:
-        raise api_error(exc) from exc
+        yield sse(fmt.role_chunk())
+        while ready := await events.next_events():
+            out = [frame for event in ready for frame in sse_frames(event, fmt, include_usage)]
+            if out:
+                yield "".join(out)
+            if isinstance(ready[-1], ErrorEvent | DoneEvent):
+                return
+    finally:
+        # A client that closes the connection stops this generator here.
+        events.cancel()
 
-    loop = asyncio.get_running_loop()
-    out_queue: asyncio.Queue = asyncio.Queue()
-    gen_request = await asyncio.to_thread(
-        build_gen_request,
-        scheduler.engine,
-        req,
-        request_id_var.get(),
-        make_emit(loop, out_queue),
-    )
-    cancel_event = gen_request.cancel
-    events = EventReader(out_queue, request, cancel_event)
-    try:
-        scheduler.submit(gen_request)
-    except (
-        QueueFullError,
-        SchedulerShutDownError,
-        ContextTooLongError,
-        PromptTooShortError,
-    ) as exc:
-        raise api_error(exc) from exc
 
-    fmt = CompletionFormat(model_id, scheduler.engine.tokenizer, req.debug)
-
-    if req.stream:
-
-        async def event_stream():
-            try:
-                yield sse(fmt.role_chunk())
-                while True:
-                    ready_events = await events.next_events()
-                    if ready_events is None:
-                        return
-                    out: list[str] = []
-                    for event in ready_events:
-                        if isinstance(event, ErrorEvent):
-                            out += [sse_error(event.message, event.code), SSE_DONE]
-                        elif isinstance(event, DoneEvent):
-                            out.append(sse(fmt.finish_chunk(event)))
-                            if req.include_usage:
-                                out.append(sse(fmt.usage_chunk(event)))
-                            out.append(SSE_DONE)
-                        else:
-                            chunk = fmt.token_chunk(event)
-                            if chunk is not None:
-                                out.append(sse(chunk))
-                        if isinstance(event, ErrorEvent | DoneEvent):
-                            yield "".join(out)
-                            return
-                    if out:
-                        yield "".join(out)
-            finally:
-                # harmless after a normal finish; stops the GPU work if the client went away
-                cancel_event.set()
-
-        return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
-
+async def collect_answer(events: EventReader, fmt: CompletionFormat) -> dict:
     pieces: list[str] = []
     try:
-        while True:
-            ready_events = await events.next_events()
-            if ready_events is None:
-                raise ApiError(499, "client disconnected")
-            for event in ready_events:
+        while ready := await events.next_events():
+            for event in ready:
                 if isinstance(event, ErrorEvent):
                     raise api_error(event)
                 if isinstance(event, DoneEvent):
                     return fmt.completion("".join(pieces), event)
                 pieces.append(event.text)
+        raise ApiError(499, "client disconnected")
     finally:
-        cancel_event.set()
+        events.cancel()
+
+
+@router.post("/chat/completions")
+async def chat_completions(req: ChatRequest, request: Request, scheduler: Scheduler):
+    settings = request.app.state.settings
+    check_request(req, settings)
+
+    out_queue: asyncio.Queue = asyncio.Queue()
+    emit = make_emit(asyncio.get_running_loop(), out_queue)
+    try:
+        scheduler.check_admission()
+        gen_request = await asyncio.to_thread(
+            build_gen_request, scheduler.engine, req, request_id_var.get(), emit
+        )
+        scheduler.submit(gen_request)
+    except REFUSALS as exc:
+        raise api_error(exc) from exc
+
+    events = EventReader(out_queue, request, gen_request.cancel)
+    fmt = CompletionFormat(settings.model_id, scheduler.engine.tokenizer, req.debug)
+    if not req.stream:
+        return await collect_answer(events, fmt)
+    return StreamingResponse(
+        stream_answer(events, fmt, req.include_usage),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
