@@ -10,7 +10,7 @@ html {
   line-height: var(--lh-md);
   color: var(--n-900);
   background: var(--n-100);
-  color-scheme: light;
+  color-scheme: light dark;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -32,6 +32,10 @@ h2 {
 
 p {
   margin: 0;
+}
+
+a {
+  color: var(--accent);
 }
 
 code {
@@ -116,12 +120,12 @@ textarea {
 .btn-primary {
   background: var(--decode);
   border-color: var(--decode);
-  color: var(--n-0);
+  color: var(--on-accent);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--decode) 85%, black);
-  border-color: color-mix(in srgb, var(--decode) 85%, black);
+  background: color-mix(in srgb, var(--decode) 85%, var(--n-900));
+  border-color: color-mix(in srgb, var(--decode) 85%, var(--n-900));
 }
 
 .btn-danger {

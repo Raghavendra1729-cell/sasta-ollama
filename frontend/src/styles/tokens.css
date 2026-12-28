@@ -29,6 +29,7 @@
 
   --decode: #2b4acb;
   --accent: var(--decode);
+  --on-accent: #ffffff;
   --decode-soft: #e3e8fa;
   --prefill: #c27712;
   --prefill-text: #8a4f06;
@@ -43,4 +44,30 @@
   --r-control: 4px;
   --r-seg: 2px;
   --r-chip: 999px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --n-0: #1b242d;
+    --n-50: #161e26;
+    --n-100: #0f151b;
+    --n-200: #2b3641;
+    --n-300: #43515e;
+    --n-500: #75838f;
+    --n-600: #9ba8b4;
+    --n-700: #bac5cf;
+    --n-900: #e9eef2;
+
+    --decode: #7690f5;
+    --on-accent: #0d1430;
+    --decode-soft: #222c4d;
+    --prefill: #d08a2c;
+    --prefill-text: #f0bb6e;
+    --prefill-soft: #33260f;
+    --refused: #f4978e;
+    --refused-soft: #3d1f1d;
+    --ok: #6bcb98;
+    --ok-soft: #15332a;
+    --measured: #8b98a5;
+  }
 }
