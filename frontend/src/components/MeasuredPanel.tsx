@@ -1,5 +1,5 @@
 import { int, one } from '../lib/format';
-import { comparisonSentence, formatTtft, referenceName, type MeasuredComparison } from '../lib/measured';
+import { comparisonSentence, formatTtft, slowedDownNote, type MeasuredComparison } from '../lib/measured';
 
 const day = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : date);
 
@@ -7,7 +7,7 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
   if (!c) {
     return (
       <section className="measured" aria-labelledby="measured-title">
-        <h2 id="measured-title" className="measured-title">Measured on this Mac</h2>
+        <h2 id="measured-title" className="measured-title">Load test results</h2>
         <p className="measured-empty">
           No load test results yet. Run make loadtest with batching on and off, then rebuild the UI.
         </p>
@@ -15,7 +15,7 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
     );
   }
 
-  const refName = c.reference ? referenceName(c.reference.label) : null;
+  const refName = c.reference ? 'mlx_lm.server' : null;
   const users = c.on.levels.map((l) => l.users).filter((u) => c.off.levels.some((o) => o.users === u));
   const at = (s: typeof c.on | null, u: number) => s?.levels.find((l) => l.users === u);
   const ttftAt = (s: typeof c.on | null, u: number) => {
@@ -29,6 +29,7 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
   const used = [c.on, c.off, ...(c.reference ? [c.reference] : [])];
   const newest = used.reduce((a, b) => ((Date.parse(b.date) || 0) > (Date.parse(a.date) || 0) ? b : a)).date;
   const sentence = comparisonSentence(c);
+  const note = slowedDownNote(c);
   const machine = c.on.machine;
 
   const bar = (kind: string, name: string, tokS: number | undefined) =>
@@ -45,7 +46,7 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
   return (
     <section className="measured" aria-labelledby="measured-title">
       <h2 id="measured-title" className="measured-title">
-        Measured on this Mac
+        Load test results
         {machine && <span className="measured-machine">{machine}</span>}
       </h2>
       {sentence && <p className="measured-sentence">{sentence}</p>}
@@ -67,6 +68,8 @@ export function MeasuredPanel({ comparison: c }: { comparison: MeasuredCompariso
           </ul>
         </div>
       ))}
+
+      {note && <p className="measured-foot">{note}</p>}
 
       <h3 className="measured-sub">First token time, median</h3>
       <table className="measured-ttft">
