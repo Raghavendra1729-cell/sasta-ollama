@@ -65,18 +65,17 @@ export const LoadPage = memo(function LoadPage({ snapshot, status, history, samp
             </div>
             <NumberField id="ld-max" label="Max tokens per request" min={8} max={512} step={8} value={maxTokens} disabled={progress.running} onChange={setMaxTokens} />
             <NumberField id="ld-per" label="Requests per user" min={1} max={20} value={perUser} disabled={progress.running} onChange={setPerUser} />
-            <div className="actions">
-              {progress.running ? (
-                <button type="button" className="btn btn-danger" onClick={stopLoad}>
-                  Stop
-                </button>
-              ) : (
-                <button type="button" className="btn btn-primary" disabled={!ready}
-                  onClick={() => void start({ users, maxTokens, requestsPerUser: perUser })}>
-                  Start
-                </button>
-              )}
-            </div>
+          </div>
+          <div className="actions">
+            <button type="button" className="btn btn-primary" disabled={!ready || progress.running}
+              onClick={() => void start({ users, maxTokens, requestsPerUser: perUser })}>
+              {progress.running ? 'Running' : 'Start'}
+            </button>
+            {progress.running && (
+              <button type="button" className="btn btn-danger" onClick={stopLoad}>
+                Stop
+              </button>
+            )}
           </div>
           <p className="hint">
             The browser runs at most 4 users. For 8, run <code>make demo-load</code> in a terminal. <CopyButton text="make demo-load" />
