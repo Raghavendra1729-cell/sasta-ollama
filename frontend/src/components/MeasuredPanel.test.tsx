@@ -38,6 +38,15 @@ describe('MeasuredPanel', () => {
     screen.getByText('8 users: 90.0 tok/s with batching and 30.0 without, first token in 340 ms instead of 10.1 s.');
   });
 
+  it('says that the Mac had slowed down next to the bars it concerns', () => {
+    const slow: BenchSummary = {
+      series: [fixture.series[0], series('sasta-batching-off', [30.3, 20], [121, 15000])],
+    };
+    render(<MeasuredPanel comparison={pickComparison(slow)} />);
+    screen.getByText(/^1 user: 30.2 tok\/s with batching and 30.3 without/);
+    screen.getByText(/^The Mac had slowed down by the run with 8 users and batching off/);
+  });
+
   it('shows the empty state', () => {
     render(<MeasuredPanel comparison={null} />);
     screen.getByText(/No load test results yet/);

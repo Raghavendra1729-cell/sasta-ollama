@@ -1,6 +1,7 @@
+import committed from 'virtual:bench-summary';
 import { describe, expect, it } from 'vitest';
 import type { BenchLevel, BenchSeries, BenchSummary } from './benchSummary';
-import { comparisonSentence, formatTtft, measuredAtOrBelow, measuredFor, pickComparison, referenceName } from './measured';
+import { comparisonSentence, formatTtft, measuredAtOrBelow, measuredFor, pickComparison, slowedDownNote } from './measured';
 
 function makeSeries(
   label: string,
@@ -72,7 +73,7 @@ describe('pickComparison', () => {
     const summary: BenchSummary = {
       series: [
         makeSeries('mlx-lm-server', '2026-12-14T20:45:33+05:30', FOUR_LEVELS_REF),
-        makeSeries('openai-server-distinct', '2026-12-15T10:30:00+05:30', FOUR_LEVELS_REF),
+        makeSeries('mlx-lm-server-distinct', '2026-12-15T10:30:00+05:30', FOUR_LEVELS_REF),
         makeSeries('sasta-batching-off', '2026-12-14T20:24:21+05:30', FOUR_LEVELS_OFF),
         makeSeries('sasta-batching-off-distinct', '2026-12-15T10:15:00+05:30', FOUR_LEVELS_OFF),
         makeSeries('sasta-batching-off-long-burst', '2026-12-15T11:00:00+05:30', FOUR_LEVELS_OFF),
@@ -86,7 +87,7 @@ describe('pickComparison', () => {
     expect(result!.scenario).toBe('-distinct');
     expect(result!.on.label).toBe('sasta-batching-on-distinct');
     expect(result!.off.label).toBe('sasta-batching-off-distinct');
-    expect(result!.reference?.label).toBe('openai-server-distinct');
+    expect(result!.reference?.label).toBe('mlx-lm-server-distinct');
     expect(result!.others.map((s) => s.label)).toEqual([
       'mlx-lm-server',
       'sasta-batching-off',
@@ -111,35 +112,19 @@ describe('pickComparison', () => {
     expect(result!.others.map((s) => s.label)).toEqual(['mlx-lm-server']);
   });
 
-  it('does not match a suffixed reference when a complete scenario pair owns that suffix', () => {
+  it('never shows a load test of another server as mlx_lm.server', () => {
     const summary: BenchSummary = {
       series: [
-        makeSeries('openai-server-distinct', '2026-12-14T20:45:33+05:30', FOUR_LEVELS_REF),
-        makeSeries('mlx-lm-server', '2026-12-14T20:45:34+05:30', FOUR_LEVELS_REF),
-        makeSeries('sasta-batching-on-distinct', '2026-12-14T20:46:00+05:30', FOUR_LEVELS_ON),
-        makeSeries('sasta-batching-off-distinct', '2026-12-14T20:46:01+05:30', FOUR_LEVELS_OFF),
-        makeSeries('sasta-batching-off', '2026-12-15T10:15:00+05:30', FOUR_LEVELS_OFF),
-        makeSeries('sasta-batching-on', '2026-12-15T10:20:00+05:30', FOUR_LEVELS_ON),
+        makeSeries('mlx-lm-server-distinct', '2026-12-15T05:45:00+05:30', FOUR_LEVELS_REF),
+        makeSeries('openai-server-distinct', '2026-12-20T10:00:00+05:30', FOUR_LEVELS_REF),
+        makeSeries('sasta-batching-on-distinct', '2026-12-15T05:14:00+05:30', FOUR_LEVELS_ON),
+        makeSeries('sasta-batching-off-distinct', '2026-12-15T05:24:00+05:30', FOUR_LEVELS_OFF),
       ],
     };
 
     const result = pickComparison(summary)!;
-    expect(result.scenario).toBe('');
-    expect(result.reference?.label).toBe('mlx-lm-server');
-    expect(result.others.map((s) => s.label)).toContain('openai-server-distinct');
-  });
-
-  it('keeps a reference when the only suffixed pair is single-level', () => {
-    const summary: BenchSummary = {
-      series: [
-        makeSeries('mlx-lm-server-8-users-extra', '2026-12-14T20:45:33+05:30', [{ users: 8, totalTokS: 150, ttftP50Ms: 120 }]),
-        makeSeries('sasta-batching-on-8-users-extra', '2026-12-14T20:46:00+05:30', [{ users: 8, totalTokS: 157.6, ttftP50Ms: 1495 }]),
-        makeSeries('sasta-batching-off-8-users-extra', '2026-12-14T20:46:01+05:30', [{ users: 8, totalTokS: 30.0, ttftP50Ms: 29982 }]),
-        makeSeries('sasta-batching-off', '2026-12-15T10:15:00+05:30', FOUR_LEVELS_OFF),
-        makeSeries('sasta-batching-on', '2026-12-15T10:20:00+05:30', FOUR_LEVELS_ON),
-      ],
-    };
-    expect(pickComparison(summary)!.reference?.label).toBe('mlx-lm-server-8-users-extra');
+    expect(result.reference?.label).toBe('mlx-lm-server-distinct');
+    expect(result.others.map((s) => s.label)).toEqual(['openai-server-distinct']);
   });
 
   it('does not treat sasta-batching-online as batching on', () => {
@@ -232,27 +217,42 @@ describe('measuredAtOrBelow', () => {
 });
 
 describe('formatting helpers', () => {
-  it('names the reference server', () => {
-    expect(referenceName('mlx-lm-server')).toBe('mlx_lm.server');
-    expect(referenceName('openai-server-distinct')).toBe('mlx_lm.server');
-    expect(referenceName('vllm-distinct')).toBe('vllm-distinct');
-  });
-
   it('formats first-token time as ms under 1000 and seconds above', () => {
     expect(formatTtft(999)).toBe('999 ms');
     expect(formatTtft(1000)).toBe('1.0 s');
     expect(formatTtft(10055)).toBe('10.1 s');
   });
 
-  it('writes the sentence for the largest shared user count', () => {
-    const comp = pickComparison({
+  const compare = (off: BenchLevel[]) =>
+    pickComparison({
       series: [
         makeSeries('sasta-batching-on', '2026-12-14T20:21:08+05:30', FOUR_LEVELS_ON),
-        makeSeries('sasta-batching-off', '2026-12-14T20:24:21+05:30', FOUR_LEVELS_OFF),
+        makeSeries('sasta-batching-off', '2026-12-14T20:24:21+05:30', off),
       ],
     })!;
-    expect(comparisonSentence(comp)).toBe(
-      '8 users: 93.2 tok/s with batching and 22.2 without, first token in 339 ms instead of 10.1 s.'
+
+  it('compares at the largest user count when the speed without batching held', () => {
+    const steady = FOUR_LEVELS_OFF.map((l) => ({ ...l, totalTokS: 30 }));
+    expect(comparisonSentence(compare(steady))).toBe(
+      '8 users: 93.2 tok/s with batching and 30.0 without, first token in 339 ms instead of 10.1 s.'
+    );
+    expect(slowedDownNote(compare(steady))).toBeNull();
+  });
+
+  it('leaves out a level where the Mac had slowed down, and says so', () => {
+    expect(comparisonSentence(compare(FOUR_LEVELS_OFF))).toBe(
+      '4 users: 67.9 tok/s with batching and 31.0 without, first token in 244 ms instead of 3.2 s.'
+    );
+    expect(slowedDownNote(compare(FOUR_LEVELS_OFF))).toBe(
+      'The Mac had slowed down by the run with 8 users and batching off, so its bar is lower than it should be.'
+    );
+  });
+});
+
+describe('the committed result files', () => {
+  it('compare at 4 users, as the README does', () => {
+    expect(comparisonSentence(pickComparison(committed)!)).toBe(
+      '4 users: 96.5 tok/s with batching and 43.0 without, first token in 635 ms instead of 9.1 s.'
     );
   });
 });

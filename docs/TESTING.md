@@ -85,7 +85,7 @@ BATCHING=off make start
 make loadtest
 
 .venv/bin/mlx_lm.server --model mlx-community/Qwen2.5-3B-Instruct-4bit --port 8080 --prompt-cache-size 0
-make loadtest ARGS="--url http://127.0.0.1:8080/v1"
+make loadtest ARGS="--url http://127.0.0.1:8080/v1 --label mlx-lm-server-distinct"
 
 make loadtest-compare                       # one table from every file in bench/results/
 ```
@@ -220,6 +220,6 @@ Result (`bench/results/prefix-check-20261215-053950.json`, AC power): 806 prompt
 cd frontend && npm test
 ```
 
-29 test files, 158 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, and component tests for the token timeline, the recorded-run player, the "Measured on this Mac" panel and the error states. CI runs them after the build.
+29 test files, 158 tests (Vitest and Testing Library). They cover the SSE parser behind `streamChat` (a frame split mid-line, CRLF line endings, an error frame, `[DONE]` with finish reason and usage, a stream that closes before `[DONE]`), the stats poller, and component tests for the token timeline, the recorded-run player, the panel with the load test results and the error states. CI runs them after the build.
 
 The Checks page holds live checks that call the real server.

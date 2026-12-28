@@ -39,7 +39,7 @@ I want it to serve several users at once on one Apple GPU, speak the OpenAI chat
 | ID | Requirement | Target |
 |---|---|---|
 | N1 | Correctness at temperature 0 | Same tokens alone and in a batch; any difference measured and explained |
-| N2 | Total tokens/sec at 8 users against one-at-a-time mode | at least 2x. Measured 157.6 against 30.0 tok/s; 3.7x when compared with the 43.0 of batching off at 4 users ([TESTING.md](TESTING.md#3-load-test)) |
+| N2 | Total tokens/sec at 8 users against one-at-a-time mode | at least 2x. Measured 3.7x: 157.6 tok/s against the 43.0 of batching off at 4 users ([TESTING.md](TESTING.md#3-load-test)) |
 | N3 | Overflow response | 429 quickly, never a 5xx |
 | N4 | Memory on a 16 GB Mac | bounded batch, queue, context and prefix cache, so KV memory has a fixed worst case ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)) |
 | N5 | Reproducibility | one command reruns the load test |

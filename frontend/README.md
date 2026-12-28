@@ -12,7 +12,7 @@ npm run record -- --label "batching off, 8 users"   # save /v1/stats frames for 
 ## Pages
 
 - **Playground.** Send one prompt and read the answer word by word. The sampling settings and the system prompt are folded under the prompt. Click a word to see the five tokens the model considered at that step. "Show alternatives" turns on `debug`, which puts the request on a slower path on the server, so I leave it off when I care about speed.
-- **Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. Requests joining a running batch show up as new segments starting while others are mid-bar. The page polls `/v1/stats` four times a second while it is open (once a second with reduced motion, and not at all while the browser tab is hidden), and builds the lanes from those snapshots, so start and end times are only as exact as the poll. Next to it, "Measured on this Mac" shows the load test results, and the full list of files is folded under them.
+- **Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. Requests joining a running batch show up as new segments starting while others are mid-bar. The page polls `/v1/stats` four times a second while it is open (once a second with reduced motion, and not at all while the browser tab is hidden), and builds the lanes from those snapshots, so start and end times are only as exact as the poll. Next to it, "Load test results" shows the numbers from `bench/results/`, and the list of files is folded under them.
 - **Checks.** Small live checks that call the real server (bounds, sampling, prefix cache, latency, multi-turn, resilience).
 
 ## Where the numbers come from

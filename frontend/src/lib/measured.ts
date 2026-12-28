@@ -1,8 +1,13 @@
-import type { BenchSeries, BenchSummary } from './benchSummary';
+import type { BenchLevel, BenchSeries, BenchSummary } from './benchSummary';
 import { one } from './format';
 
 const ON = 'sasta-batching-on';
 const OFF = 'sasta-batching-off';
+const REFERENCE = 'mlx-lm-server';
+
+// Without batching the server answers one request at a time, so its total speed does not depend on
+// the number of users. A level below this share of the best one means the Mac itself was slower.
+const NORMAL_SPEED = 0.9;
 
 export interface MeasuredComparison {
   scenario: string;
@@ -17,52 +22,37 @@ const time = (s: BenchSeries) => Date.parse(s.date) || 0;
 // Equal dates fall back to the file name so the pick never depends on file order.
 const later = (a: BenchSeries, b: BenchSeries) => (time(a) !== time(b) ? time(a) > time(b) : a.file > b.file);
 
-function newest(a: BenchSeries | undefined, b: BenchSeries): BenchSeries {
-  return a && later(a, b) ? a : b;
-}
-
 // "sasta-batching-on" gives "", "sasta-batching-on-long" gives "-long", "sasta-batching-online" gives null.
-function scenarioOf(label: string, prefix: string): string | null {
-  if (label === prefix) return '';
-  return label.startsWith(`${prefix}-`) ? label.slice(prefix.length) : null;
+function scenarioOf(label: string, server: string): string | null {
+  if (label === server) return '';
+  return label.startsWith(`${server}-`) ? label.slice(server.length) : null;
 }
 
-export function pickComparison(summary: BenchSummary): MeasuredComparison | null {
-  const on = new Map<string, BenchSeries>();
-  const off = new Map<string, BenchSeries>();
-  const servers: BenchSeries[] = [];
-  for (const s of summary.series) {
-    const onKey = scenarioOf(s.label, ON);
-    const offKey = scenarioOf(s.label, OFF);
-    if (onKey !== null) on.set(onKey, newest(on.get(onKey), s));
-    else if (offKey !== null) off.set(offKey, newest(off.get(offKey), s));
-    else if (!s.label.startsWith('sasta-')) servers.push(s);
+function newestByScenario(series: BenchSeries[], server: string): Map<string, BenchSeries> {
+  const newest = new Map<string, BenchSeries>();
+  for (const s of series) {
+    const scenario = scenarioOf(s.label, server);
+    if (scenario === null) continue;
+    const known = newest.get(scenario);
+    if (!known || later(s, known)) newest.set(scenario, s);
   }
+  return newest;
+}
 
-  const complete = new Map<string, { on: BenchSeries; off: BenchSeries }>();
-  for (const [scenario, a] of on) {
-    const b = off.get(scenario);
-    if (b && a.levels.length >= 2 && b.levels.length >= 2) complete.set(scenario, { on: a, off: b });
-  }
+/** The newest scenario measured with batching on and off, next to mlx_lm.server in the same scenario. */
+export function pickComparison({ series }: BenchSummary): MeasuredComparison | null {
+  const offRuns = newestByScenario(series, OFF);
+  const pairs = [...newestByScenario(series, ON)].flatMap(([scenario, on]) => {
+    const off = offRuns.get(scenario);
+    return off && on.levels.length >= 2 && off.levels.length >= 2 ? [{ scenario, on, off }] : [];
+  });
+  if (pairs.length === 0) return null;
 
-  let best: { scenario: string; on: BenchSeries; off: BenchSeries } | null = null;
-  let bestTime = -Infinity;
-  for (const [scenario, pair] of complete) {
-    const t = Math.max(time(pair.on), time(pair.off));
-    if (t > bestTime || (t === bestTime && best && scenario < best.scenario)) {
-      best = { scenario, ...pair };
-      bestTime = t;
-    }
-  }
-  if (!best) return null;
-
-  const chosen = best.scenario;
-  const named = [...complete.keys()].filter((x) => x !== '');
-  const isReference = (s: BenchSeries) => (chosen === '' ? !named.some((x) => s.label.endsWith(x)) : s.label.endsWith(chosen));
-  const reference = servers.filter(isReference).reduce<BenchSeries | null>((r, s) => (r && later(r, s) ? r : s), null);
-
+  const age = (p: (typeof pairs)[number]) => Math.max(time(p.on), time(p.off));
+  const best = pairs.reduce((a, b) => (age(b) > age(a) || (age(b) === age(a) && b.scenario < a.scenario) ? b : a));
+  const reference = newestByScenario(series, REFERENCE).get(best.scenario) ?? null;
   const used = [best.on, best.off, reference];
-  return { ...best, reference, others: summary.series.filter((s) => !used.includes(s)) };
+  return { ...best, reference, others: series.filter((s) => !used.includes(s)) };
 }
 
 export function measuredFor(
@@ -85,19 +75,29 @@ export function measuredAtOrBelow(
   return top && { users: top.users, totalTokS: top.totalTokS };
 }
 
-export function referenceName(label: string): string {
-  return /^(mlx-lm|openai)-server/.test(label) ? 'mlx_lm.server' : label;
-}
-
 export function formatTtft(ms: number): string {
   return ms >= 1000 ? `${one(ms / 1000)} s` : `${Math.round(ms)} ms`;
 }
 
+function sharedLevels(c: MeasuredComparison): { on: BenchLevel; off: BenchLevel; steady: boolean }[] {
+  const best = Math.max(...c.off.levels.map((l) => l.totalTokS));
+  return c.on.levels.flatMap((on) => {
+    const off = c.off.levels.find((l) => l.users === on.users);
+    return off ? [{ on, off, steady: off.totalTokS >= NORMAL_SPEED * best }] : [];
+  });
+}
+
 export function comparisonSentence(c: MeasuredComparison): string | null {
-  const shared = c.on.levels.filter((l) => c.off.levels.some((o) => o.users === l.users));
-  const onL = shared[shared.length - 1];
-  const offL = onL && c.off.levels.find((o) => o.users === onL.users);
-  if (!onL || !offL || offL.totalTokS <= 0) return null;
-  const users = `${onL.users} ${onL.users === 1 ? 'user' : 'users'}`;
-  return `${users}: ${one(onL.totalTokS)} tok/s with batching and ${one(offL.totalTokS)} without, first token in ${formatTtft(onL.ttftP50Ms)} instead of ${formatTtft(offL.ttftP50Ms)}.`;
+  const steady = sharedLevels(c).filter((l) => l.steady);
+  if (steady.length === 0) return null;
+  const { on, off } = steady[steady.length - 1];
+  const users = `${on.users} ${on.users === 1 ? 'user' : 'users'}`;
+  return `${users}: ${one(on.totalTokS)} tok/s with batching and ${one(off.totalTokS)} without, first token in ${formatTtft(on.ttftP50Ms)} instead of ${formatTtft(off.ttftP50Ms)}.`;
+}
+
+export function slowedDownNote(c: MeasuredComparison): string | null {
+  const slow = sharedLevels(c).find((l) => !l.steady);
+  return slow
+    ? `The Mac had slowed down by the run with ${slow.on.users} users and batching off, so its bar is lower than it should be.`
+    : null;
 }
