@@ -1,5 +1,5 @@
 -r requirements.txt
 pytest==9.2.0
-ruff==0.17.7
-openai==3.68.0
+ruff==0.17.8
+openai==3.74.1
 pip-audit==2.10.1
