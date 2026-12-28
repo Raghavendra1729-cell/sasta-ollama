@@ -86,10 +86,23 @@ def test_never_measures_a_server_that_somebody_else_started(servers):
             asyncio.run(run(port))
 
 
-def test_the_server_gets_fixed_settings_and_no_env_file(servers):
+def test_the_server_runs_with_its_defaults_and_only_for_this_mac(servers, monkeypatch):
     env = servers.sasta("off").env
     assert env["BATCHING"] == "off" and env["MODEL_ID"] == servers.MODEL
-    assert env["SASTA_SKIP_DOTENV"] == "1" and env["SHARED_SECRET"] == ""
+    assert env["HOST"] == "127.0.0.1" and env["SASTA_SKIP_DOTENV"] == "1"
+    assert "127.0.0.1" in servers.mlx_lm().command
+
+    monkeypatch.setenv("HOST", "0.0.0.0")
+    monkeypatch.setenv("MAX_QUEUE", "1")
+    show = "import os; raise SystemExit([os.environ.get(n) for n in ('HOST', 'MAX_QUEUE', 'X')])"
+    server = servers.Server("s", free_port(), (sys.executable, "-c", show), {"X": "set"})
+
+    async def run():
+        async with servers.running(server, answering(NOT_READY)):
+            pass
+
+    with pytest.raises(SystemExit, match=r"\[None, None, 'set'\]"):
+        asyncio.run(run())
 
 
 def cooling(servers, monkeypatch, speeds):

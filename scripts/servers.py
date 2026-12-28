@@ -40,12 +40,12 @@ class Server:
 
 
 def sasta(batching):
-    """This project's server with its default settings, whatever the .env of this Mac says."""
+    """This project's server with its default settings, whatever .env or the shell say."""
     env = {
         "PYTHONPATH": str(ROOT / "backend"),
         "SASTA_SKIP_DOTENV": "1",
-        "SHARED_SECRET": "",
         "MODEL_ID": MODEL,
+        "HOST": "127.0.0.1",
         "PORT": "8000",
         "BATCHING": batching,
     }
@@ -53,8 +53,8 @@ def sasta(batching):
 
 
 def mlx_lm():
-    command = (sys.executable, "-m", "mlx_lm", "server", "--model", MODEL, "--port", "8080")
-    return Server("mlx-lm-server", 8080, command)
+    options = ("--model", MODEL, "--host", "127.0.0.1", "--port", "8080")
+    return Server("mlx-lm-server", 8080, (sys.executable, "-m", "mlx_lm", "server", *options))
 
 
 def asker(client, server, tokenizer):
@@ -67,6 +67,12 @@ def asker(client, server, tokenizer):
 
 def answered(record):
     return record["status"] == 200 and record["error"] is None
+
+
+def clean_env():
+    """What a server needs to find Python and the model. A HOST or MAX_QUEUE that happens to be
+    set in the shell must not change what is measured, or open the server to the network."""
+    return {k: v for k, v in os.environ.items() if k in ("HOME", "PATH") or k.startswith("HF_")}
 
 
 def port_in_use(port):
@@ -91,7 +97,7 @@ async def running(server, ask):
         raise SystemExit(f"something already runs on port {server.port}, stop it first")
     with tempfile.TemporaryFile("w+") as log:
         process = subprocess.Popen(
-            server.command, cwd=ROOT, env={**os.environ, **server.env}, stdout=log, stderr=log
+            server.command, cwd=ROOT, env=clean_env() | server.env, stdout=log, stderr=log
         )
         try:
             await wait_until_ready(server, process, ask, log)
