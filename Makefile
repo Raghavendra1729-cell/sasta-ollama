@@ -28,7 +28,7 @@ start: check-setup ## Run backend API and built UI together on http://127.0.0.1:
 	PYTHONPATH=backend $(PYTHON) -m app.main
 
 dev: check-setup ## Run backend (:8000) and frontend hot-reload (:5173) together
-	@echo "Backend: http://127.0.0.1:8000 | Frontend: http://localhost:5173 (Ctrl+C stops both)"
+	@echo "UI with hot reload: http://localhost:5173 (Ctrl+C stops it and the server)"
 	@bash -c 'trap "kill 0" EXIT INT TERM; \
 		PYTHONPATH=backend $(PYTHON) -m app.main & \
 		(cd frontend && npm run dev) & \

@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { summariseBench } from './src/lib/benchSummary';
 import { readBenchFiles } from './scripts/benchFiles';
 
-const backend = 'http://127.0.0.1:8000';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VIRTUAL_ID = 'virtual:bench-summary';
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
-const benchDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../bench/results');
+const benchDir = path.join(root, 'bench/results');
 
 function benchSummaryPlugin(): Plugin {
   return {
@@ -38,13 +38,12 @@ function benchSummaryPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), benchSummaryPlugin()],
-  server: {
-    port: 5173,
-    proxy: {
-      '/v1': { target: backend, changeOrigin: true },
-      '/health': { target: backend, changeOrigin: true },
-    },
-  },
+export default defineConfig(({ mode }) => {
+  // The same PORT as the server's, from the shell or from .env.
+  const { PORT = '8000' } = loadEnv(mode, root, 'PORT');
+  const backend = { target: `http://127.0.0.1:${PORT}`, changeOrigin: true };
+  return {
+    plugins: [react(), benchSummaryPlugin()],
+    server: { port: 5173, proxy: { '/v1': backend, '/health': backend } },
+  };
 });
