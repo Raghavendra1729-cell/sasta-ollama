@@ -30,9 +30,9 @@ export function modelLabel(model: string | null | undefined): string {
   return model.split('/').pop() || model;
 }
 
+// English text has about 4.5 characters per token with this model's tokenizer.
 export function approxTokens(text: string): number {
-  const t = text.trim();
-  return t ? Math.max(1, Math.ceil(t.length / 4)) : 0;
+  return Math.ceil(text.trim().length / 4.5);
 }
 
 export function percentile(values: number[], p: number): number | null {

@@ -51,26 +51,24 @@ export default function App() {
 
       {status === 'unreachable' && (
         <Banner tone="bad" action={{ label: 'Retry', onClick: retry }}>
-          Can't reach the server at 127.0.0.1:8000. Start it with make start.
+          Can't reach the server. Start it with make start.
         </Banner>
       )}
       {status === 'needs-secret' && <SecretBanner rejections={authFailures} onSaved={retry} />}
       {status === 'loading' && <LoadingBanner />}
       {status === 'error' && (
-        <Banner tone="bad">
-          The model failed to load{health?.error ? `: ${health.error}` : ''}. Check the server log, then restart the server.
-        </Banner>
+        <Banner tone="bad">The model failed to load. Read the server log, then restart the server.</Banner>
       )}
 
       <main id="main" className="main" tabIndex={-1}>
         <div id="panel-playground" role="tabpanel" aria-labelledby="tab-playground" hidden={view !== 'playground'}>
-          <PlaygroundPage ready={status === 'ready'} />
+          <PlaygroundPage status={status} />
         </div>
         <div id="panel-load" role="tabpanel" aria-labelledby="tab-load" hidden={view !== 'load'}>
           <LoadPage snapshot={snapshot} status={status} history={history} sampleMs={pollMs(view === 'load')} />
         </div>
         <div id="panel-checks" role="tabpanel" aria-labelledby="tab-checks" hidden={view !== 'checks'}>
-          <ChecksPage ready={status === 'ready'} />
+          <ChecksPage status={status} />
         </div>
       </main>
     </div>

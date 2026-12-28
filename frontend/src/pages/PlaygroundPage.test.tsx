@@ -26,7 +26,7 @@ const failing = (status: number, headers: Record<string, string> = {}) =>
 
 function send(fetchMock: ReturnType<typeof vi.fn>) {
   vi.stubGlobal('fetch', fetchMock);
-  render(<PlaygroundPage ready />);
+  render(<PlaygroundPage status="ready" />);
   fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'hi' } });
   fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
 }
@@ -45,7 +45,7 @@ afterEach(() => {
 
 describe('PlaygroundPage', () => {
   it('shows the empty state before the first run', () => {
-    render(<PlaygroundPage ready />);
+    render(<PlaygroundPage status="ready" />);
     expect(screen.getByText(/Ask something to see each word/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Why is a hash map lookup fast?' }));
     expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('Why is a hash map lookup fast?');
@@ -67,7 +67,7 @@ describe('PlaygroundPage', () => {
   it('sends no debug when alternatives are off and says so', async () => {
     const fetchMock = vi.fn(async () => sse());
     vi.stubGlobal('fetch', fetchMock);
-    render(<PlaygroundPage ready />);
+    render(<PlaygroundPage status="ready" />);
     fireEvent.click(screen.getByLabelText('Show alternatives'));
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'hi' } });
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
@@ -104,6 +104,18 @@ describe('PlaygroundPage', () => {
       vi.advanceTimersByTime(1000);
     });
     expect((screen.getByRole('button', { name: 'Generate' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('offers the examples again after a request that got no answer', async () => {
+    send(vi.fn(async () => failing(429, { 'Retry-After': '2' })));
+    await screen.findByText('The queue is full.');
+    screen.getByText(/Ask something to see each word/);
+    expect(screen.queryByText('Error')).toBeNull();
+  });
+
+  it('says that the model is not ready, whatever the reason', () => {
+    render(<PlaygroundPage status="unreachable" />);
+    screen.getByText('The model is not ready.');
   });
 
   it('says so when the server sends no alternatives', async () => {

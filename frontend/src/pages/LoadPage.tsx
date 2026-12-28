@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import summary from 'virtual:bench-summary';
 import { CopyButton } from '../components/CopyButton';
 import { LiveBoard } from '../components/LiveBoard';
+import { NotReady } from '../components/NotReady';
 import { NumberField } from '../components/NumberField';
 import { MeasuredPanel } from '../components/MeasuredPanel';
 import { RunComparison } from '../components/RunComparison';
@@ -80,7 +81,7 @@ export const LoadPage = memo(function LoadPage({ snapshot, status, history, samp
           <p className="hint">
             The browser runs at most 4 users. For 8, run <code>make demo-load</code> in a terminal. <CopyButton text="make demo-load" />
           </p>
-          {!ready && <p className="note-warn">The model is not ready, so load cannot start.</p>}
+          <NotReady status={status}>The model is not ready, so load cannot start.</NotReady>
 
           {(progress.running || progress.done > 0) && (
             <p className="progress num" role="status">
