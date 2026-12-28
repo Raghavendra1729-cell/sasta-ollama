@@ -31,7 +31,6 @@ function step(prev: Held, snap: Snapshot): Held {
 }
 
 // Advances once per new snapshot object, so callers must pass one stable object per sample.
-// It never reads the clock, so a recorded snapshot played back later works the same.
 export function useStatsTimeline(snapshot: Snapshot | null): StatsTimeline {
   const [state, setState] = useState<{ seen: Snapshot | null; held: Held }>(() => ({ seen: null, held: start }));
   let { held } = state;

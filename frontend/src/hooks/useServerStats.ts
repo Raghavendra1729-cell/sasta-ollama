@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchHealth, fetchStats } from '../api/client';
 import type { Health, ServerStats } from '../api/types';
 import { pushSample, type Sample } from '../lib/history';
+import { prefersReducedMotion } from '../lib/motion';
 import { createPoller, type Poller } from '../lib/poller';
-import type { LiveSnapshot } from '../lib/timeline';
+import type { Snapshot } from '../lib/timeline';
 
 export type ServerStatus = 'connecting' | 'loading' | 'ready' | 'error' | 'unreachable' | 'needs-secret';
 
@@ -11,7 +12,7 @@ export interface ServerState {
   status: ServerStatus;
   health: Health | null;
   stats: ServerStats | null;
-  snapshot: LiveSnapshot | null;
+  snapshot: Snapshot | null;
   history: Sample[];
   retry: () => void;
   authFailures: number;
@@ -20,15 +21,14 @@ export interface ServerState {
 const FAST_MS = 250;
 const SLOW_MS = 1000;
 
-export const pollMs = (fast: boolean) => (fast && !reducedMotion() ? FAST_MS : SLOW_MS);
+export const pollMs = (fast: boolean) => (fast && !prefersReducedMotion() ? FAST_MS : SLOW_MS);
 
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const visible = () => document.visibilityState === 'visible';
 
 export function useServerStats({ fast }: { fast: boolean }): ServerState {
   const [status, setStatus] = useState<ServerStatus>('connecting');
   const [health, setHealth] = useState<Health | null>(null);
-  const [snapshot, setSnapshot] = useState<LiveSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [history, setHistory] = useState<Sample[]>([]);
   const [authFailures, setAuthFailures] = useState(0);
   const poller = useRef<Poller | null>(null);

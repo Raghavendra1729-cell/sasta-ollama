@@ -5,6 +5,7 @@ import { summariseRun, type LoadConfig, type LoadSummary, type RequestSample } f
 
 export interface LoadProgress {
   running: boolean;
+  stopped: boolean;
   done: number;
   planned: number;
   ok: number;
@@ -12,7 +13,7 @@ export interface LoadProgress {
   errors: number;
 }
 
-const IDLE: LoadProgress = { running: false, done: 0, planned: 0, ok: 0, rejected429: 0, errors: 0 };
+const IDLE: LoadProgress = { running: false, stopped: false, done: 0, planned: 0, ok: 0, rejected429: 0, errors: 0 };
 
 export function useLoadRun(batching: string | undefined, onFinished: (run: LoadSummary) => void) {
   const [progress, setProgress] = useState<LoadProgress>(IDLE);
@@ -35,6 +36,7 @@ export function useLoadRun(batching: string | undefined, onFinished: (run: LoadS
     const publish = (running: boolean) =>
       setProgress({
         running,
+        stopped: ctl.signal.aborted,
         done: samples.length,
         planned,
         ok: samples.filter((s) => s.kind === 'ok').length,

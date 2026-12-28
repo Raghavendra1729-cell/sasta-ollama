@@ -9,6 +9,7 @@ import { TokenProse } from '../components/TokenProse';
 import { useCountdown } from '../hooks/useCountdown';
 import { useChatStream } from '../hooks/useChatStream';
 import { approxTokens, int } from '../lib/format';
+import { prefersReducedMotion } from '../lib/motion';
 import { PLAYGROUND_SYSTEM_PRESETS, QUICK_PROMPTS } from '../lib/presets';
 
 const INITIAL: Sampling = {
@@ -55,7 +56,7 @@ export const PlaygroundPage = memo(function PlaygroundPage({ ready }: { ready: b
   const pick = useCallback((index: number) => {
     setSelected(index);
     setFollow(false);
-    const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
     requestAnimationFrame(() => {
       document.getElementById(`step-${index}`)?.scrollIntoView({ block: 'nearest', behavior });
       document.getElementById(`token-${index}`)?.scrollIntoView({ block: 'nearest', behavior });

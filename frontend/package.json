@@ -8,8 +8,7 @@
     "build": "tsc && tsc -p tsconfig.node.json && vite build",
     "preview": "vite preview --port 4173",
     "test": "vitest run",
-    "demo-load": "node scripts/demo-load.ts",
-    "record": "node scripts/record-stats.ts"
+    "demo-load": "node scripts/demo-load.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
