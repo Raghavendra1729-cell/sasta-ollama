@@ -27,7 +27,7 @@ They come from `.env` ([.env.example](../.env.example) has all of them).
 | `MAX_MESSAGES`, `MAX_MESSAGE_CHARS` | 64, 100000 | cheap size limits checked before tokenizing |
 | `MAX_BODY_BYTES` | 1000000 | bigger bodies get 413 |
 | `SHARED_SECRET` | empty | when set, every `/v1/*` call and `/metrics` need it |
-| `HOST`, `PORT` | 127.0.0.1, 8000 | bind address |
+| `HOST`, `PORT` | 127.0.0.1, 8000 | bind address; with another port, change the target in `monitoring/prometheus.yml` too |
 
 - **Prefill chunks.** Requests that arrive together share one pass up to `PREFILL_CHUNK_SIZE` positions (rows times the longest prompt); a longer prompt is read alone in chunks of this size. The busy limit is smaller because the writing requests wait for each pass. A smaller value means shorter pauses for them and a slower first token for the one joining.
 - **Body size.** The 413 comes early from `Content-Length`, otherwise once the bytes received pass the limit.
