@@ -546,6 +546,16 @@ def test_done_stats_and_scheduler_stats(scheduler_factory):
     assert snapshot["max_queue"] == 8
 
 
+def test_peak_memory_starts_again_when_the_batch_was_empty(scheduler_factory):
+    before = mx.zeros((400, 1024, 1024), dtype=mx.uint8)
+    mx.eval(before)
+    del before
+    req, sink = request("hello", 3)
+    scheduler_factory().submit(req)
+    sink.wait()
+    assert sink.done.stats["peak_memory_gb"] < 0.4
+
+
 def test_top5_only_when_debug(scheduler_factory):
     scheduler = scheduler_factory()
     req, sink = request("hello world", 3, debug=True)

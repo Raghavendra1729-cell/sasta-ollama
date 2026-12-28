@@ -5,7 +5,8 @@ import pytest
 
 from app.config import settings
 from app.main import create_app
-from tests.helpers import make_engine, running_server
+from tests.fakes import FakeModel
+from tests.helpers import make_engine, running_server, wait_until
 
 MESSAGES = [{"role": "user", "content": "Say hello"}]
 
@@ -57,3 +58,22 @@ def test_api_key_is_accepted_as_the_shared_secret():
         wrong = openai.OpenAI(base_url=f"{url}/v1", api_key="wrong", max_retries=0)
         with pytest.raises(openai.AuthenticationError):
             wrong.models.list()
+
+
+def test_a_streaming_client_that_leaves_frees_its_row():
+    model = FakeModel()
+    model.delay_s = 0.01
+    app = create_app(lambda config: make_engine(model))
+    with running_server(app) as url:
+        client = openai.OpenAI(base_url=f"{url}/v1", api_key="unused")
+        stream = client.chat.completions.create(
+            model=settings.model_id, messages=MESSAGES, max_tokens=400, stream=True
+        )
+        next(stream)
+        next(stream)
+        stream.close()
+        scheduler = app.state.host.scheduler
+        wait_until(lambda: scheduler.stats()["active"] == 0, "the row to be free")
+        totals = scheduler.stats()["totals"]
+    assert totals["cancelled"] == 1
+    assert totals["tokens_generated"] < 400
