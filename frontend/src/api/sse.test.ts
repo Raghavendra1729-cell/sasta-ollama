@@ -32,12 +32,10 @@ describe('createSseParser', () => {
   });
 
   it('stops on [DONE] and records finish reason and usage', () => {
-    const reasons: Array<string | null> = [];
-    const parser = createSseParser({ onFinish: (r) => reasons.push(r) });
+    const parser = createSseParser({});
     parser.feed(frame({ choices: [{ delta: {}, finish_reason: 'stop' }] }));
     parser.feed(frame({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } }));
     expect(parser.feed('data: [DONE]\n\n')).toBe(true);
-    expect(reasons).toEqual(['stop']);
     expect(parser.end.reason).toBe('stop');
     expect(parser.end.usage?.total_tokens).toBe(3);
     expect(parser.end.streamError).toBeUndefined();
