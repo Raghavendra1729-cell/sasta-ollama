@@ -36,8 +36,9 @@ const Tok = memo(function Tok({
   return (
     <>
       {lead}
-      <button
-        type="button"
+      {/* Not a <button>: a line may break on both sides of one, so also in the middle of a word. */}
+      <span
+        role="button"
         id={`token-${step.index}`}
         className={cls}
         aria-pressed={selected}
@@ -46,7 +47,7 @@ const Tok = memo(function Tok({
         onClick={() => onSelect(step.index)}
       >
         {core}
-      </button>
+      </span>
       {trail}
     </>
   );
@@ -64,14 +65,14 @@ export function TokenProse({ steps, selected, onSelect, follow }: TokenProseProp
   }, [steps.length, follow]);
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-    if (!keys.includes(e.key) || !box.current) return;
-    const buttons = Array.from(box.current.querySelectorAll<HTMLButtonElement>('button.tok'));
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const buttons = Array.from(box.current?.querySelectorAll<HTMLElement>('.tok') ?? []);
+    const at = buttons.indexOf(e.target as HTMLElement);
     if (at < 0) return;
+    const moves: Record<string, number> = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: buttons.length - 1 };
+    if (e.key === 'Enter' || e.key === ' ') buttons[at].click();
+    else if (e.key in moves) buttons[Math.min(buttons.length - 1, Math.max(0, moves[e.key]))].focus();
+    else return;
     e.preventDefault();
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : at + (e.key === 'ArrowRight' ? 1 : -1);
-    buttons[Math.min(buttons.length - 1, Math.max(0, next))].focus();
   };
 
   return (
