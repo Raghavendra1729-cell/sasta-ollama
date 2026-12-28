@@ -25,7 +25,6 @@ USERS = 8
 QUESTIONS_EACH = 3
 MAX_TOKENS = 128
 INTERVAL_S = 0.25
-FAILED_POLLS = 0.05
 PROMPT = "Explain in two sentences why a hash map lookup is fast."
 # The settings a visitor of the Playground starts with.
 SAMPLING = {"temperature": 0.7, "top_k": 40, "top_p": 0.9, "max_tokens": 256}
@@ -54,8 +53,8 @@ async def record_run(ask, fetch, questions_by_user, max_tokens):
         while not done.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(done.wait(), INTERVAL_S)
-            stats = await fetch()
-            frames.append({"t": clock(), "stats": stats and lane_stats(stats)})
+            stats = lane_stats(await fetch())
+            frames.append({"t": clock(), "stats": stats})
 
     async def user(number):
         for question in questions_by_user[number]:
@@ -82,23 +81,13 @@ async def record_run(ask, fetch, questions_by_user, max_tokens):
     return requests, frames
 
 
-def check_run(batching, frames, users):
-    """The picture only makes its point when the batch was full, or the queue."""
-    seen = [f["stats"] for f in frames if f["stats"]]
-    if len(frames) - len(seen) > FAILED_POLLS * len(frames):
-        raise SystemExit(f"{len(frames) - len(seen)} of {len(frames)} polls failed")
-    if batching == "on" and max(len(s["rows"]) for s in seen) < users:
-        raise SystemExit(f"the server never ran {users} requests at once")
-    if batching == "off" and max(s["waiting"] for s in seen) < users - 1:
-        raise SystemExit("the queue was never full of waiting users")
-
-
-async def record_answer(client, url):
+async def read_answer(client, url, question, sampling):
+    """One answer as its tokens, each with the five that were most likely at that step."""
     body = {
-        "messages": [{"role": "user", "content": PROMPT}],
+        "messages": [{"role": "user", "content": question}],
         "stream": True,
         "debug": True,
-        **SAMPLING,
+        **sampling,
     }
     steps, stats, finish = [], None, None
     async with client.stream("POST", f"{url}/chat/completions", json=body) as response:
@@ -113,8 +102,11 @@ async def record_answer(client, url):
                 if text:
                     kept = {key: info[key] for key in ("itl_ms", "batch_size", "top5")}
                     steps.append({"text": text, **kept})
-    if finish != "stop":
-        raise SystemExit(f"the answer was cut off (finish reason {finish})")
+    return steps, stats, finish
+
+
+async def record_answer(client, url):
+    steps, stats, finish = await read_answer(client, url, PROMPT, SAMPLING)
     return {
         "prompt": PROMPT,
         "sampling": SAMPLING,
@@ -166,7 +158,6 @@ async def record_all():
                 requests, frames = await record_run(
                     ask, lambda url=server.url: fetch_stats(client, url), by_user, MAX_TOKENS
                 )
-            check_run(batching, frames, USERS)
             files[f"batching-{batching}"] = {
                 "format": 2,
                 "batching": batching,

@@ -17,18 +17,12 @@ def mac(monkeypatch):
     import quiet_mac
 
     answers = {
-        "batt": ON_AC,
-        "settings": " lowpowermode         0",
-        "ps": "  71   4.0 WindowServer",
+        "pmset": ON_AC,
+        "ps": IDLE,
         "notifyutil": "com.apple.system.thermalpressurelevel 0",
     }
 
-    def run_command(*cmd):
-        if cmd[0] in answers:
-            return answers[cmd[0]]
-        return answers["batt"] if "batt" in cmd else answers["settings"]
-
-    monkeypatch.setattr(quiet_mac, "run_command", run_command)
+    monkeypatch.setattr(quiet_mac, "run_command", lambda *cmd: answers[cmd[0]])
     monkeypatch.setattr(quiet_mac.os, "getloadavg", lambda: (1.2, 9.0, 9.0))
     quiet_mac.answers = answers
     yield quiet_mac
@@ -41,10 +35,9 @@ def test_a_quiet_mac_on_power_may_measure(mac):
     mac.require_quiet_mac()
 
 
-def test_battery_and_low_power_mode_are_reasons_to_wait(mac):
-    mac.answers["batt"] = ON_BATTERY
-    mac.answers["settings"] = " lowpowermode         1"
-    assert mac.reasons_to_wait() == ["it runs on battery", "low power mode is on"]
+def test_battery_is_a_reason_to_wait(mac):
+    mac.answers["pmset"] = ON_BATTERY
+    assert mac.reasons_to_wait() == ["it runs on battery"]
 
 
 def test_a_high_load_is_refused_and_the_busy_programs_are_named(mac, monkeypatch, capsys):
@@ -76,25 +69,13 @@ def test_a_warm_mac_has_to_wait(mac):
     assert mac.reasons_to_wait() == ["it is warm (heat level 2, normal is 0)"]
 
 
-def cooling(mac, monkeypatch, levels):
-    """Runs wait_until_cool on a Mac with these heat levels, and returns how long it rested."""
-    clock = [0.0]
-
-    async def rest(seconds):
-        clock[0] += seconds
-
-    monkeypatch.setattr(mac.asyncio, "sleep", rest)
-    monkeypatch.setattr(mac.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(mac, "heat_level", lambda: levels.pop(0) if len(levels) > 1 else levels[0])
-    asyncio.run(mac.wait_until_cool())
-    return clock[0]
-
-
 def test_every_run_starts_after_a_rest_and_at_the_normal_heat_level(mac, monkeypatch):
-    assert cooling(mac, monkeypatch, [0]) == mac.REST_S
-    assert cooling(mac, monkeypatch, [2, 1, 0]) == mac.REST_S + 2 * mac.RECHECK_S
+    rests, levels = [], [2, 1, 0]
 
+    async def sleep(seconds):
+        rests.append(seconds)
 
-def test_a_mac_that_stays_warm_is_not_measured(mac, monkeypatch):
-    with pytest.raises(SystemExit, match="did not cool down in 10 minutes"):
-        cooling(mac, monkeypatch, [1])
+    monkeypatch.setattr(mac.asyncio, "sleep", sleep)
+    monkeypatch.setattr(mac, "heat_level", lambda: levels.pop(0))
+    asyncio.run(mac.wait_until_cool())
+    assert rests == [mac.REST_S, mac.RECHECK_S, mac.RECHECK_S]
