@@ -166,7 +166,7 @@ class BatchScheduler:
     def stats(self) -> dict[str, Any]:
         now = time.monotonic()
         memory_bytes = mx.get_active_memory()
-        cache_bytes = mx.get_cache_memory()
+        pool_bytes = mx.get_cache_memory()
         with self._cond:
             measured = self.metrics.snapshot(now)
             rows = [
@@ -200,8 +200,8 @@ class BatchScheduler:
                 "total_tokens_per_sec": measured["total_tokens_per_sec"],
                 "memory_bytes": memory_bytes,
                 "memory_gb": round(memory_bytes / 1e9, 2),
-                "buffer_pool_bytes": cache_bytes,
-                "cache_memory_gb": round(cache_bytes / 1e9, 2),
+                "buffer_pool_bytes": pool_bytes,
+                "buffer_pool_gb": round(pool_bytes / 1e9, 2),
                 "totals": measured["totals"],
                 "ttft_histogram": measured["ttft_histogram"],
                 "itl_histogram": measured["itl_histogram"],

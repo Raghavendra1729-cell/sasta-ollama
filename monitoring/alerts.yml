@@ -31,9 +31,10 @@ groups:
         annotations:
           summary: Requests are in the batch but no tokens are being generated; the GPU loop may be stuck.
 
-      # Edit the number: 8e9 is 8 GB. Set it to what you can spare on this Mac.
+      # With the default settings the model, a full batch, a full prefix cache and the pool of
+      # freed arrays add up to 5.8 GB.
       - alert: SastaMemoryHigh
-        expr: sasta_memory_bytes > 8e9
+        expr: sasta_memory_bytes + sasta_buffer_pool_bytes > 6e9
         for: 5m
         annotations:
-          summary: MLX active memory has been above the threshold set in alerts.yml for 5 minutes.
+          summary: MLX has held more memory for 5 minutes than all the limits together allow.

@@ -108,7 +108,7 @@ If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta
 
 The dashboard (`monitoring/grafana/dashboards/sasta.json`) shows how busy the server is, what a user feels (first token, pauses) and memory and cache. A quantile is read from histogram buckets, so it is an estimate. The prefix cache graph is empty until a request with a system prompt arrives.
 
-The alerts (`monitoring/alerts.yml`) appear on Prometheus's Alerts page: server down, model not loaded, requests refused, queue full, requests active but no tokens, and memory above 8 GB.
+The alerts (`monitoring/alerts.yml`) appear on Prometheus's Alerts page: server down, model not loaded, requests refused, queue full, requests active but no tokens, and more than 6 GB of memory, which is above what the default limits allow together.
 
 ## Logs
 
