@@ -124,7 +124,7 @@ Files: [batching on](../bench/results/sasta-batching-on-distinct-20261229-041510
 
 ### 15 December 2026: one server after the other
 
-My first test, before the two engine changes in section 4, on AC power with nothing else running:
+My earlier test, before the two engine changes in section 4, on AC power with nothing else running:
 
 | Users | My server, batching on | My server, batching off | `mlx_lm.server`, same model file |
 |---|---|---|---|
@@ -133,7 +133,7 @@ My first test, before the two engine changes in section 4, on AC power with noth
 | 4 | 96.5 (635 ms) | 43.0 (9.1 s) | 86.8 (786 ms) |
 | 8 | 157.6 (1.5 s) | 30.0 (30.0 s) | 90.7 (3.1 s) |
 
-The 30.0 and the 90.7 are too low. With batching off, the median gap between tokens grew from 21 ms at 4 users to 30 ms at 8, for the same work. `mlx_lm.server` ran last and had a gap of 63 ms at 8 users, against 45 ms in the `shared-system` test below. The Mac was probably warm by then, but I did not record the heat.
+The 30.0 and the 90.7 are too low, because the Mac was probably warm by then ([INCIDENTS.md](INCIDENTS.md#my-load-test-flattered-my-own-server)).
 
 Files: [batching on](../bench/results/sasta-batching-on-distinct-20261215-051416.json), [batching off](../bench/results/sasta-batching-off-distinct-20261215-052446.json), [mlx_lm.server](../bench/results/mlx-lm-server-distinct-20261215-054519.json).
 

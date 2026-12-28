@@ -1,6 +1,17 @@
 # Sasta Ollama
 
-A small LLM server for Apple Silicon that answers several users at once on one GPU, through the same API format as OpenAI. I wrote the serving part myself, to learn what tools like Ollama and vLLM do inside. It needs the Apple GPU, so it runs on my Mac and there is no public link.
+A small LLM server for Apple Silicon that answers several users at once on one GPU, through the same API format as OpenAI. I wrote the serving part myself, to learn what tools like Ollama and vLLM do inside.
+
+**[Open the recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/)**, which plays two real runs from my MacBook. No model is running there: I wrote the server for the GPU of an Apple Silicon Mac, and it runs only on mine.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/side-by-side-dark.gif">
+    <img width="830" src="docs/images/side-by-side.gif" alt="Two recorded runs on the same clock. With batching on, 8 users ask 24 questions in 8 lanes side by side and everybody is served after 19.6 seconds, at 150.5 tokens per second. With batching off, one lane works through the same questions one after another. That takes 70.7 seconds, at 41.7 tokens per second.">
+  </picture>
+</p>
+
+The same 8 users with batching on and with batching off, recorded on 29 December 2026 and played 10 times faster here. Each bar is one answer. With batching, one step of the GPU writes the next token of every running answer.
 
 ## What I measured
 
@@ -21,8 +32,8 @@ Tokens per second of all users together, with the median time to first token in 
 </p>
 
 - **Batching gives 3.7 times the total speed** of one request at a time: 156.6 against 42.5, the best number with batching off.
-- **My server is 9 to 15% faster than `mlx_lm.server`** with 1 to 4 users. With 8 users the table shows 20%, but a part of that is not speed: in each run `mlx_lm.server` refused 1 or 2 of the 24 requests, so its batch was not full to the end. The median time between two tokens was 37.5 ms on mine and 42.7 ms there, which is 14%.
-- **My first test was not fair to `mlx_lm.server`.** On 15 December it got only 90.7 with 8 users, and mine got 157.6. It ran last that day, probably on a warm Mac, so I measured again in turns.
+- **My server is 9 to 15% faster than `mlx_lm.server`**, the server that comes with mlx-lm, with 1 to 4 users. With 8 users the table shows 20%, but a part of that is not speed: in each run `mlx_lm.server` refused 1 or 2 of the 24 requests, so its batch was not full to the end. The median time between two tokens was 37.5 ms on mine and 42.7 ms there, which is 14%.
+- **My test of 15 December was not fair to `mlx_lm.server`.** With 8 users it got only 90.7, and my server got 157.6. It ran last, probably on a warm Mac, so I measured again in turns.
 - **41 of 48 answers are the same, token for token**, with 8 users at once and with one request at a time (temperature 0). The other 7 part where the two tokens were almost equally likely, less than 1 percentage point apart.
 - **A repeated system prompt is read once.** With a prompt of 806 tokens, the first token came after 117 ms instead of 2,397 ms.
 - **Shorter stops when somebody joins.** With 8 users the longest stop in a stream went from 1.7 and 2.0 s to 0.5 and 0.6 s, after I made the server read new prompts in smaller pieces and keep less freed memory. In return, somebody who joins with a long prompt waits about 6% longer.

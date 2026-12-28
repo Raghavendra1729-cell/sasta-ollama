@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text()
 TESTING = (ROOT / "docs" / "TESTING.md").read_text()
 SAME_ANSWERS = ROOT / "bench" / "results" / "same-answers-20261229-042844.json"
+RECORDINGS = ROOT / "frontend" / "src" / "data" / "recordings"
 
 
 @pytest.fixture
@@ -56,6 +57,15 @@ def test_the_sentences_under_the_table_have_the_numbers_of_the_files(numbers):
     gaps = on[8]["itl_p50"], other[8]["itl_p50"]
     assert f"{gaps[0]:.1f} ms on mine and {gaps[1]:.1f} ms there" in README
     assert f"which is {percent(gaps[1], gaps[0])}%" in README
+
+
+@pytest.mark.parametrize("batching", ["on", "off"])
+def test_the_text_of_the_moving_picture_has_the_numbers_of_the_recording(batching):
+    alt = re.search(r'src="docs/images/side-by-side.gif" alt="([^"]+)"', README)[1]
+    requests = json.loads((RECORDINGS / f"batching-{batching}.json").read_text())["requests"]
+    served = max(request["done"] for request in requests) / 1000
+    speed = sum(request["tokens"] for request in requests) / served
+    assert f"{served:.1f} seconds, at {speed:.1f} tokens per second" in alt
 
 
 def test_the_number_of_same_answers_is_the_one_from_the_file():
