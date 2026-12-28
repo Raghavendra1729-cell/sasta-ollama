@@ -40,7 +40,9 @@
   font-weight: 600;
 }
 
+/* A fixed width, so the tabs stay where they are when the status changes. */
 .brand-model {
+  width: 304px;
   min-width: 0;
   display: inline-flex;
   align-items: center;

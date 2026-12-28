@@ -80,6 +80,14 @@ describe('PlaygroundPage', () => {
     expect(await screen.findByText(/Server unreachable/)).toBeTruthy();
   });
 
+  it('keeps the text and tells the truth when the connection breaks in the middle of an answer', async () => {
+    const half = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Half' }, finish_reason: null }] })}\n\n`;
+    const body = new ReadableStream({ start: (c) => c.enqueue(enc.encode(half)), pull: (c) => c.error(new TypeError('network error')) });
+    send(vi.fn(async () => new Response(body)));
+    await screen.findByText('The connection to the server failed.');
+    screen.getByText('Half', { selector: '.prose' });
+  });
+
   it('shows the loading title on 503', async () => {
     send(vi.fn(async () => failing(503)));
     expect(await screen.findByText(/Model is loading/)).toBeTruthy();
