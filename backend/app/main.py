@@ -1,5 +1,7 @@
+import contextlib
 import ipaddress
 import logging
+import os
 import socket
 import sys
 import threading
@@ -118,8 +120,12 @@ def serve(app: FastAPI, config: Settings) -> None:
     options = uvicorn.Config(
         app, host=config.host, port=config.port, log_config=None, access_log=False
     )
-    Server(options).run()
+    # uvicorn raises Ctrl+C once more after its own shutdown, and that would print a traceback.
+    with contextlib.suppress(KeyboardInterrupt):
+        Server(options).run()
 
 
 if __name__ == "__main__":
     serve(app, settings)
+    # A normal exit waits for all threads, so Ctrl+C would not stop the first download of the model.
+    os._exit(0)

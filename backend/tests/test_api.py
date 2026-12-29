@@ -627,7 +627,7 @@ def test_stop_signal_ends_a_running_stream_with_shutting_down():
                     lines.append(line)
                 if len(lines) == 5:
                     server.send_signal(signal.SIGINT)
-        server.wait(timeout=60)
+        assert server.wait(timeout=60) == 0
     finally:
         server.kill()
     assert lines[-1] == "data: [DONE]"
