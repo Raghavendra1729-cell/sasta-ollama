@@ -79,7 +79,7 @@ If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta
 
 ## Logs
 
-One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves three lines with the same `request_id`: `request queued`, then `request finished` with its token counts and times (or `request failed` with the error), and `request` with the status and duration of the HTTP call. A client that left shows up as finished with `finish_reason` `cancelled`.
+One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves three lines with the same `request_id`: `request queued`, then `request finished` with its token counts and times (or `request failed` with the error), and `request` with the status and duration of the HTTP call. A refused request leaves only the last one. A client that left shows up as finished, with `finish_reason` `cancelled`.
 
 To follow one request, search for the `X-Request-Id` of its response:
 

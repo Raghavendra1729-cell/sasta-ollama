@@ -53,7 +53,7 @@ Any `api_key` works, unless `SHARED_SECRET` is set. Then pass the secret as `api
 | `stop` | A string or up to 4 strings. Matched on the text, so a stop string that is split across tokens still stops. The stop text itself is never sent. |
 | `n` | Only 1. |
 | `debug` | Mine. Adds the five most likely tokens and the timing of each step, for the Playground. |
-| `use_prefix_cache` | Mine. Default true. |
+| `use_prefix_cache` | Mine. Default true. With false the request neither uses nor fills the prefix cache. |
 | anything else | Refused or ignored, see [Other fields](#other-fields). |
 
 ### Messages
