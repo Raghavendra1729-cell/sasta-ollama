@@ -131,21 +131,13 @@ Every error body has the OpenAI shape:
 
 | Status | When |
 |---|---|
-| 400 | something in the request is wrong or not supported, see below |
+| 400 | invalid JSON or a value out of range; too many messages, or one that is blank, too long or not text; a field or message type I do not support (`unsupported_parameter`); a prompt that does not fit in `MAX_CONTEXT_TOKENS` (`context_length_exceeded`) |
 | 401 | `SHARED_SECRET` is set and the secret is missing or wrong |
 | 404 | unknown model in `POST /v1/chat/completions` or `GET /v1/models/{id}` (`model_not_found`) |
 | 413 | body larger than `MAX_BODY_BYTES`, by the `Content-Length` header or by the bytes that arrive |
 | 429 | queue full; `Retry-After: 2` |
 | 500 | the model run failed for this request (`inference_failed`), or an unexpected error; the details are only in the server log |
 | 503 | model still loading or failed to load (`Retry-After: 5`), or the server is shutting down |
-
-These get 400:
-
-- invalid JSON, or values out of range
-- empty or blank messages, too many or too long messages, text with half of an emoji, content parts that are not text
-- unsupported fields or tool messages (`unsupported_parameter`), and `n` other than 1
-- a prompt of `MAX_CONTEXT_TOKENS` tokens or more, or under 2 tokens
-- a malformed `Content-Length`
 
 ## GET /health
 
@@ -177,4 +169,4 @@ Empties the prefix cache and sets its counts back to 0. The Checks page and `mak
 
 ## GET /metrics
 
-Prometheus text. [OPERATIONS.md](OPERATIONS.md#metrics) lists every metric.
+Prometheus text, see [OPERATIONS.md](OPERATIONS.md#metrics).
