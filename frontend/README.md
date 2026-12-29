@@ -1,6 +1,6 @@
 # UI
 
-React + TypeScript + Vite, no libraries beyond React and the Geist fonts. `make ui-build` builds it into `dist/`, and the server serves that on http://127.0.0.1:8000. For hot reload, `make dev` runs the server and Vite on :5173 together.
+React, TypeScript and Vite, with no libraries beyond React and the Geist fonts. `make ui-build` builds it into `dist/`, and the server serves that on http://127.0.0.1:8000. For hot reload, `make dev` runs the server and Vite on :5173 together.
 
 ```sh
 npm test            # unit and component tests (vitest, jsdom)
@@ -11,7 +11,7 @@ npm run demo        # build the recorded demo into dist-demo/ and serve it on :4
 
 ## Pages
 
-**Playground.** Send one prompt and read the answer word by word. The sampling settings and the system prompt are folded under the prompt. Click a word to see the five tokens the model considered at that step. "Show alternatives" turns on `debug`, which gives every step extra work for all running requests, so I leave it off when I care about speed.
+**Playground.** Send one prompt and read the answer word by word. Click a word to see the five tokens the model considered at that step. "Show alternatives" turns on `debug`, which gives every step extra work for all running requests, so I leave it off when I care about speed.
 
 <p>
   <picture>
@@ -20,7 +20,7 @@ npm run demo        # build the recorded demo into dist-demo/ and serve it on :4
   </picture>
 </p>
 
-**Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. Requests joining a running batch show up as new segments starting while others are mid-bar. The page polls `/v1/stats` four times a second while it is open (once a second with reduced motion, and not at all while the browser tab is hidden), and builds the lanes from those snapshots, so start and end times are only as exact as the poll. Below that are the load test results and a recording of the same 8 users with batching on and off, side by side.
+**Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. A request that joins shows up as a new bar while others are in the middle of theirs. The page asks `/v1/stats` four times a second and draws the lanes from the answers, so start and end times are only as exact as that. It asks once a second with reduced motion, and not at all while the browser tab is hidden. Below the lanes are the load test results and a recording of the same 8 users with batching on and off.
 
 <p>
   <picture>
@@ -33,7 +33,7 @@ npm run demo        # build the recorded demo into dist-demo/ and serve it on :4
 
 ## Recorded demo
 
-The server is made for the GPU of an Apple Silicon Mac, so nobody can try it without one. The [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) needs no server: it plays a recording through the same components, and leaves out everything that would need one. `make demo` builds it into `dist-demo/`, a folder of static files with relative paths, and CI publishes the same build on GitHub Pages.
+The [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) needs no server: it plays a recording through the same components, and leaves out everything that would need one. `make demo` builds it into `dist-demo/`, a folder of static files with relative paths, and CI publishes the same build on GitHub Pages.
 
 `make record-demo` makes the recording. It starts the server itself, lets 8 users ask 3 questions each with batching on, does the same with batching off, and records one Playground answer with its candidates. It writes three files to `src/data/recordings/`:
 
@@ -44,4 +44,4 @@ The script does not start on battery or on a busy or warm Mac, because the recor
 
 ## Where the numbers come from
 
-The live numbers come from `/v1/stats`. The load test results are read from `bench/results/` at build time by a small Vite plugin (`vite.config.ts`, `src/lib/benchSummary.ts`), which takes the newest file of each label. After a new load test I rebuild the UI and the panel follows.
+The live numbers come from `/v1/stats`. The load test results are read from `bench/results/` at build time by a small Vite plugin (`vite.config.ts`, `src/lib/benchSummary.ts`), and the panel shows the newest file of each label. So no number in it is typed by hand, and after a new load test I only rebuild the UI.
