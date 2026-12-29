@@ -72,11 +72,13 @@ When `SHARED_SECRET` is set, export it in the shell first.
 
 ### 29 December 2026: the servers in turns
 
-This is the table in the README. My Mac has no fan and gets slower when it is warm, so the three servers took turns:
+The speeds are in the [README](../README.md#what-i-measured). My Mac has no fan and gets slower when it is warm, so the three servers took turns:
 
 - There were three rounds with the same questions for all servers, and each server ran first once, second once and last once.
 - Before every run the script rests for 20 seconds and then waits until macOS reports its normal heat level, 0 (`notifyutil -g com.apple.system.thermalpressurelevel`).
 - It starts only on AC power, with a load average below 3 and no program that uses more than half a core.
+
+The table adds how far the three runs were apart, and the gaps between two tokens in the run that the README shows:
 
 | Users | Measure | Batching on | Batching off | `mlx_lm.server` |
 |---|---|---|---|---|
@@ -94,7 +96,7 @@ Files: [batching on](../bench/results/sasta-batching-on-distinct-20261229-041510
 
 ### 15 December 2026: one server after the other
 
-My earlier test, before the two engine changes in section 4, on AC power with nothing else running:
+My earlier test, before the two engine changes in section 4, on AC power with nothing else running. Total tok/s, with the median time to first token in brackets:
 
 | Users | My server, batching on | My server, batching off | `mlx_lm.server`, same model file |
 |---|---|---|---|
@@ -107,7 +109,7 @@ The 30.0 and the 90.7 are too low, because the Mac was probably warm by then ([I
 
 Files: [batching on](../bench/results/sasta-batching-on-distinct-20261215-051416.json), [batching off](../bench/results/sasta-batching-off-distinct-20261215-052446.json), [mlx_lm.server](../bench/results/mlx-lm-server-distinct-20261215-054519.json).
 
-**`shared-system`**, total tok/s with the median time to first token in brackets, `mlx_lm.server` with its default prompt cache:
+**`shared-system`**, with `mlx_lm.server` on its default prompt cache:
 
 | Users | My server | `mlx_lm.server` |
 |---|---|---|
