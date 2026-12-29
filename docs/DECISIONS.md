@@ -81,7 +81,7 @@ Each entry says what I picked, what I did not pick, and why. Where a choice has 
 
 **Alternatives.**
 
-- Ignoring every field, which the first version did: a client that asked for JSON got prose with a 200 and could not tell. After a 400 my gateway tries another provider.
+- Ignoring every field, which the first version did: a client that asked for JSON got prose with a 200 and could not tell. With a 400 it knows, and my gateway then tries another provider.
 - Refusing every field I do not know: clients also send harmless ones, such as `user` and `metadata`.
 - Building JSON mode. The server would have to work out at every step which of the 151,936 tokens may come next. That is out of scope.
 
@@ -135,7 +135,7 @@ Each entry says what I picked, what I did not pick, and why. Where a choice has 
 
 **Picked.** The [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) is a folder of static files on GitHub Pages. It plays two runs that I recorded on my Mac. CI builds it from `main` and publishes it.
 
-**Cost.** A visitor sees what the server did, with the numbers of that run, but cannot ask a question of his own. The page says that no model is running there.
+**Cost.** A visitor sees what the server did, with the numbers of that run, but cannot ask a new question. The page says that no model is running there.
 
 **Alternatives.**
 
