@@ -13,6 +13,10 @@
   margin: -8px 0 0;
 }
 
+.comparison > .hint {
+  margin-top: -14px;
+}
+
 /* The shape of the run counts here. Token counts and faded bars belong to the live view. */
 .comparison .tl-count {
   display: none;

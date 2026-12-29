@@ -9,7 +9,7 @@ interface RunsTableProps {
 
 export function RunsTable({ runs, comparison }: RunsTableProps) {
   return (
-    <div className="runs-scroll" tabIndex={0} role="region" aria-label="This browser's runs">
+    <div className="runs-scroll" tabIndex={0} role="region" aria-label="Table of runs">
     <table className="runs">
       <thead>
         <tr>

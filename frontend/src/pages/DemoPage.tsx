@@ -77,7 +77,7 @@ function Demo({ runs, answer }: { [K in keyof Recordings]: NonNullable<Recording
         <div className="section-head">
           <h2 id="answer-title">What the model weighed for every word</h2>
           <p className="hint">
-            A recorded answer from the Playground. Click a word to see the five tokens that were most likely at that step. Dotted words had less than
+            One recorded answer, shown as in my UI. Click a word to see the five tokens that were most likely at that step. Dotted words had less than
             50%.
           </p>
         </div>

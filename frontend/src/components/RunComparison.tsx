@@ -72,6 +72,9 @@ export function RunComparison({ on, off, autoplay = false }: RunPair & { autopla
     <div className="comparison">
       <PlayerControls player={player} durationMs={durationMs} note={`Played ${SPEED} times faster than it ran.`} />
       <LaneLegend />
+      <p className="hint">
+        Sampled every {on.interval_ms / 1000} s, so start and end times are not exact. In a short gap between two answers the server was reading the next prompt.
+      </p>
       <RecordedLanes rec={on} at={player.at} durationMs={durationMs} />
       <RecordedLanes rec={off} at={player.at} durationMs={durationMs} />
     </div>

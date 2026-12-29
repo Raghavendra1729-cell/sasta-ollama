@@ -14,13 +14,14 @@ describe('LoadingBanner', () => {
   it('keeps the live text still and counts outside it', () => {
     vi.useFakeTimers();
     render(<LoadingBanner />);
-    expect(screen.getByRole('status').textContent).toBe('Loading the model.');
+    const said = 'Loading the model. The first start also downloads it, which takes a few minutes.';
+    expect(screen.getByRole('status').textContent).toBe(said);
     expect(screen.getByText('0 s')).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.getByText('1 s')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('Loading the model.');
+    expect(screen.getByRole('status').textContent).toBe(said);
   });
 });
 
