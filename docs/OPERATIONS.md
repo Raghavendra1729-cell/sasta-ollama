@@ -4,7 +4,7 @@ Sasta Ollama runs only on my Mac. The model uses the Mac's GPU through MLX: a Li
 
 ## Run it
 
-The commands are in the [README](../README.md#run-it). For work on the UI, `make dev` runs the API on :8000 and Vite with hot reload on :5173. `make start` builds the UI only when it is missing, so run `make ui-build` after a UI change.
+The commands are in the [README](../README.md#run-it). `make start` builds the UI only when it is missing, so run `make ui-build` after a UI change. For work on the UI, `make dev` runs the API on :8000 and Vite with hot reload on :5173.
 
 The server answers straight away and loads the model in the background. `/health` says `"model_loaded": false` until it is ready, and chat calls get 503 in that time. On Ctrl+C or SIGTERM the GPU loop stops at once and running requests end with an error ([DESIGN.md](DESIGN.md#when-a-part-fails)).
 
@@ -21,7 +21,7 @@ They come from `.env` ([.env.example](../.env.example) has all of them).
 | `MAX_QUEUE` | 8 | most requests waiting; more get 429 |
 | `MAX_CONTEXT_TOKENS` | 8192 | longest prompt plus answer |
 | `PREFILL_CHUNK_SIZE` | 512 | prompt positions read per loop turn |
-| `PREFILL_CHUNK_BUSY` | 128 | the same limit while other requests are writing; a smaller one means shorter pauses for them and a later first token for the one joining ([D2](DECISIONS.md#d2-prefill-requests-that-arrive-together-share-one-forward-pass)) |
+| `PREFILL_CHUNK_BUSY` | 128 | the same while other requests are writing; less means shorter pauses for them and a later first token for the one joining |
 | `MAX_MESSAGES`, `MAX_MESSAGE_CHARS` | 64, 100000 | size limits checked before tokenizing |
 | `MAX_BODY_BYTES` | 1000000 | bigger bodies get 413 |
 | `SHARED_SECRET` | empty | when set, every `/v1/*` call and `/metrics` need it |
@@ -29,7 +29,7 @@ They come from `.env` ([.env.example](../.env.example) has all of them).
 | `HOST`, `PORT` | 127.0.0.1, 8000 | bind address; with another port, change the target in `monitoring/prometheus.yml` too |
 
 - **Secret.** With a `HOST` other than `127.0.0.1` or `localhost`, set `SHARED_SECRET` too. The server logs a warning when it is empty.
-- **Memory.** With these settings the model takes about 1.75 GB, the KV cache of the running rows at most about 2.4 GB ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)), the freed arrays that MLX keeps at most 1 GB, and the prefix cache at most 512 MB.
+- **Memory.** With these settings: about 1.75 GB for the model, and at most 2.4 GB for the running rows ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)), 1 GB of freed arrays that MLX keeps, and 512 MB of prefix cache.
 
 ## What connects to the server
 
@@ -47,12 +47,12 @@ Everything here runs on my Mac. The server never calls the gateway or the monito
 
 ## With my gateway on the same Mac
 
-On my Mac the gateway can use this server as its provider `sasta`. The gateway that is online runs on a VM and does not have it. Keys and rate limits per client are the gateway's job ([D13](DECISIONS.md#d13-limits-only-protect-this-mac-rate-limiting-belongs-to-the-gateway)).
+The gateway can use this server as its provider `sasta`, and keeps the keys and rate limits per client ([D13](DECISIONS.md#d13-limits-only-protect-this-mac-rate-limiting-belongs-to-the-gateway)). The gateway that is online runs on a VM and has no Sasta.
 
 - **Base URL.** `http://localhost:8000/v1`, or `http://host.docker.internal:8000/v1` when the gateway runs in Docker. Docker Desktop forwards that name to a server bound to `127.0.0.1`, which I checked, so there is no need to bind to `0.0.0.0`.
 - **Model.** `mlx-community/Qwen2.5-3B-Instruct-4bit`, or no `model` at all. Any other value gets 404.
-- **Health check.** `GET /health` never waits for the GPU, so the gateway's poll works during a batch. It answers 200 as soon as the server runs. While the model loads, chat gets 503 and the gateway tries its next provider, as it does after a 429 or a 400.
-- **Secret and request id.** The headers are in [API.md](API.md). The gateway's `X-Request-Id` is on every log line here.
+- **Health check.** `GET /health` never waits for the GPU, so it works during a batch, and it answers 200 as soon as the server runs. While the model loads, chat gets 503 and the gateway tries its next provider, as it does after a 429 or a 400.
+- **Request id.** Sasta uses the gateway's `X-Request-Id` on its log lines and sends it back.
 
 A gateway outside this Mac needs a tunnel to port 8000. Set `SHARED_SECRET` before opening one. It protects only `/v1/*` and `/metrics`, so the UI, `/health` and FastAPI's `/docs` are public then.
 
@@ -88,11 +88,11 @@ make monitoring-up      # Grafana on http://127.0.0.1:3005, Prometheus on http:/
 make monitoring-down    # stops both and keeps the stored metrics
 ```
 
-Both listen on `127.0.0.1` only and have their own project name and ports, so they run next to my gateway's stack. Grafana opens without a login, as a viewer, so the dashboard is changed in its file. I stop both before a benchmark.
+Both listen on `127.0.0.1` only, and their project name and ports differ from my gateway's stack, so both stacks can run. Grafana opens without a login, as a viewer, so the dashboard is changed in its file. I stop both before a benchmark.
 
 If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta_token` (git ignores it) and uncomment the `authorization:` block in `monitoring/prometheus.yml`.
 
-- **Dashboard** (`monitoring/grafana/dashboards/sasta.json`): how busy the server is, what a user feels (first token, pauses), memory and cache. A quantile is read from histogram buckets, so it is an estimate. The prefix cache graph is empty until a request with a system prompt arrives.
+- **Dashboard** (`monitoring/grafana/dashboards/sasta.json`): how busy the server is, what a user feels (first token, pauses), memory and cache. Percentiles are read from histogram buckets, so they are estimates. The prefix cache graph is empty until a request with a system prompt arrives.
 - **Alerts** (`monitoring/alerts.yml`, on Prometheus's Alerts page): server down, model not loaded, requests refused, queue full, requests active but no tokens, and more than 6 GB of memory, which is above what the default limits allow together.
 
 ## Logs
@@ -119,7 +119,7 @@ grep req_50a3b5ce0adf /tmp/sasta.log
 |---|---|
 | `/health` says `"status": "error"` | The model failed to load, usually because of a wrong `MODEL_ID` or no network on the first download. Read the reason in the server log, fix `.env` and restart. |
 | Chat returns 503 for a long time | The model is still loading (first download) or failed; check `/health`. |
-| Many 429s | The queue is full: requests arrive faster than their prompts are read, or every slot is busy with a long answer. A sudden burst can fill it while slots are still free. Send fewer at once, or raise `MAX_QUEUE`. |
+| Many 429s | The queue is full: requests arrive faster than their prompts are read, or every slot is busy with a long answer. A sudden burst can fill it while slots are still free, because the prompts in front are read first. Send fewer at once, or raise `MAX_QUEUE`. |
 | Every request in a batch fails at once | The shared step raised, and the batch is reset on purpose ([D10](DECISIONS.md#d10-failures-stay-as-small-as-they-can)). The traceback is in the log next to the request ids. |
 | Answers look like nonsense after an engine change | Run `make test-gpu`; the sanity set and the same-answer tests catch padding and mask mistakes. |
 | Far fewer tokens per second than in [TESTING.md](TESTING.md) | Something else uses the GPU or the memory bandwidth, for example another model, a big build or a video. Check Activity Monitor. |
