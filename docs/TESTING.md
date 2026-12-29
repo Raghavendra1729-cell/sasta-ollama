@@ -16,7 +16,8 @@ These run the real `Batch`, `Engine`, `BatchScheduler` and API on top of a fake 
 | `test_openai_client.py` | The official `openai` Python client against the app on a real port |
 | `test_sampler.py`, `test_stops.py`, `test_prefix_cache.py`, `test_config_and_schema.py`, `test_logging.py` | One part each |
 | `test_monitoring.py` | Every metric name in the Grafana dashboard and the alerts is exported |
-| `test_*_script.py`, `test_quiet_mac.py` | The scripts that measure, against servers that answer at once |
+| `test_*_script.py` | The scripts that measure, against servers that answer at once |
+| `test_quiet_mac.py` | No measuring on battery or on a busy or warm Mac |
 | `test_readme_numbers.py` | The tables, the chart and the numbers in the README are the ones from the result files |
 
 On my Mac (29 December 2026): 302 passed in 23 s, with the 12 real-model tests left out.
