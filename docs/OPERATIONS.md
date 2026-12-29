@@ -2,6 +2,8 @@
 
 Sasta Ollama runs only on my Mac. The model uses the Mac's GPU through MLX: a Linux container on a Mac cannot reach that GPU, and a cloud VM does not have one. So there is no container image and no VM. Only the [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) is online, as static files without a model ([D17](DECISIONS.md#d17-a-recorded-demo-and-no-hosted-model)).
 
+My gateway and the monitoring are optional. The server never calls them, so it works the same when they are stopped.
+
 ## Run it
 
 The commands are in the [README](../README.md#run-it). `make start` builds the UI only when it is missing, so run `make ui-build` after a UI change. For work on the UI, `make dev` runs the API on :8000 and Vite with hot reload on :5173.
@@ -77,13 +79,9 @@ If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta
 
 ## Logs
 
-One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves three lines with the same `request_id`:
+One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves three lines with the same `request_id`: `request queued`, then `request finished` with its token counts and times (or `request failed` with the error), and `request` with the status and duration of the HTTP call. A client that left shows up as finished with `finish_reason` `cancelled`.
 
-- `request queued`, with the length of the prompt and of the queue.
-- `request finished`, with the `finish_reason` (`cancelled` when the client left), the token counts, and times such as `queue_wait_ms`, `ttft_ms` and `total_ms`. Or `request failed`, with the error.
-- `request`, with the method, path, status and duration of the HTTP call.
-
-The id is the `X-Request-Id` of the response:
+To follow one request, search for the `X-Request-Id` of its response:
 
 ```sh
 make start | tee /tmp/sasta.log
@@ -103,10 +101,10 @@ grep req_50a3b5ce0adf /tmp/sasta.log
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests.
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests:
 
 - `check` on macOS, because the server is for Apple Silicon: ruff, pytest on the fake model, `pip-audit`.
 - `frontend` on Linux: the UI build, its tests, `npm audit --audit-level=high`.
-- `pages`, only on `main` and only when the other two have passed: it publishes the recorded demo that `frontend` has built. It is the only job that may write to GitHub Pages, and no job may write to the repo.
+- `pages`, only on `main` and only when the other two have passed: it publishes the recorded demo that `frontend` has built. It is the only job with write permission.
 
 The actions are pinned by commit sha, and Dependabot opens weekly update pull requests.
