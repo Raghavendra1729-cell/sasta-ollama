@@ -54,7 +54,11 @@ export function toSteps({ steps }: RecordedAnswer): Step[] {
   return steps.map((s, index) => ({ index, text: s.text, itlMs: s.itl_ms, batchSize: s.batch_size, top5: s.top5 }));
 }
 
-const chosenP = (step: Step) => step.top5.find((c) => c.token === step.text)?.p ?? 1;
+// The space before a digit is a token of its own and arrives together with the digit, so " 7" is the candidate "7".
+export const chosenOf = (step: Step) =>
+  step.top5.find((c) => c.token === step.text) ?? step.top5.find((c) => c.token === step.text.trimStart());
+
+const chosenP = (step: Step) => chosenOf(step)?.p ?? 1;
 
 // Where to start looking: the word whose own probability was lowest.
 export function leastCertain(steps: Step[]): number {

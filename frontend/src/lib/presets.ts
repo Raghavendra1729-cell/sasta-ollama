@@ -70,7 +70,7 @@ export const PLAYGROUND_SYSTEM_PRESETS = [
 ];
 
 export const QUICK_PROMPTS: string[] = [
-  'Why is a hash map lookup fast?',
+  'Explain in two sentences why a hash map lookup is fast.',
   'Write a haiku about monsoon rain.',
   'Name three uses of a stack.',
 ];

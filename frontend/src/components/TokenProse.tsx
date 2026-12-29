@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Step } from '../hooks/useChatStream';
+import { chosenOf } from '../lib/answer';
 
 interface TokenProseProps {
   steps: Step[];
@@ -13,7 +14,7 @@ const LOW_CONFIDENCE = 0.5;
 
 function isLow(step: Step): boolean {
   if (step.top5.length === 0) return false;
-  const chosen = step.top5.find((c) => c.token === step.text);
+  const chosen = chosenOf(step);
   return !chosen || chosen.p < LOW_CONFIDENCE;
 }
 
