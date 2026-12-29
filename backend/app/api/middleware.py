@@ -12,6 +12,8 @@ from app.errors import error_body
 from app.logging_setup import request_id_var
 
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+# The page and Prometheus ask for these all the time, and the lines would bury everything else.
+POLLED_PATHS = {"/health", "/v1/stats", "/metrics"}
 logger = logging.getLogger("sasta_ollama.access")
 
 
@@ -108,7 +110,9 @@ class RequestContextMiddleware:
             body = error_body("Internal server error", "server_error")
             await JSONResponse(body, status_code=500)(scope, receive, send_with_request_id)
         finally:
-            logger.info(
+            polled = scope["path"] in POLLED_PATHS and status == 200
+            logger.log(
+                logging.DEBUG if polled else logging.INFO,
                 "request",
                 extra={
                     "fields": {
