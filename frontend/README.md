@@ -20,7 +20,7 @@ npm run demo        # build the recorded demo into dist-demo/ and serve it on :4
   </picture>
 </p>
 
-**Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. A request that joins shows up as a new bar while others are in the middle of theirs. The page asks `/v1/stats` four times a second and draws the lanes from the answers, so start and end times are only as exact as that. It asks once a second with reduced motion, and not at all while the browser tab is hidden. Below the lanes are the load test results and a recording of the same 8 users with batching on and off.
+**Load.** One lane per batch slot over the last 20 seconds. Amber is the server reading a prompt, blue is the server writing tokens. A request that joins shows up as a new bar while others are in the middle of theirs. The page reads `/v1/stats` four times a second and draws the lanes from it, so start and end times are only as exact as that. With reduced motion it reads once a second, and not at all while the browser tab is hidden. Below the lanes are the load test results and a recording of the same 8 users with batching on and off.
 
 <p>
   <picture>
