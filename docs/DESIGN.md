@@ -23,7 +23,7 @@ flowchart TB
 
 Three kinds of threads share the work, and only the GPU thread touches the model. The two queues in the middle are the only way a request goes in and its tokens come out, so a slow client never holds up the GPU.
 
-The picture has the files of `backend/app/` that each thread runs. The others: `services/model_host.py` loads the model in the background, `services/metrics.py` and `services/prometheus.py` count, `schemas/` has the request model with the refused fields, `errors.py` the error shape, and `config.py` every setting. Only `api/` knows HTTP.
+The picture names the main files of `backend/app/` and the thread that runs them. The routes, their checks and the SSE format are in `api/`, and nothing in `services/` knows about HTTP. `services/model_host.py` loads the model in the background, `services/metrics.py` and `services/prometheus.py` count, `schemas/` has the request model with the refused fields, `errors.py` the error shape, and `config.py` every setting.
 
 Outside the backend, `frontend/` is the UI, `scripts/` has the load test and the checks, `bench/` the questions and the results, and `monitoring/` Prometheus and Grafana.
 
@@ -161,8 +161,7 @@ flowchart TB
     S -->|"over 8 entries or 512 MB:<br/>least recently used first"| X
 ```
 
-- Both kinds of miss save a copy and not a view, so an entry does not keep a whole group's arrays in memory ([INCIDENTS.md](INCIDENTS.md#the-prefix-cache-held-more-memory-than-it-counted)).
-- If the entry is removed between admitting a group and reading it, and the full prompts no longer fit the budget, the group goes back to the front of the queue.
+Both kinds of miss save a copy and not a view, so an entry does not keep a whole group's arrays in memory ([INCIDENTS.md](INCIDENTS.md#the-prefix-cache-held-more-memory-than-it-counted)).
 
 ## When a part fails
 
