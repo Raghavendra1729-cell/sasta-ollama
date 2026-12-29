@@ -33,14 +33,12 @@ npm run demo        # build the recorded demo into dist-demo/ and serve it on :4
 
 ## Recorded demo
 
-The [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) needs no server: it plays a recording through the same components, and leaves out everything that would need one. `make demo` builds it into `dist-demo/`, a folder of static files with relative paths, and CI publishes the same build on GitHub Pages.
+The [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) needs no server: it plays a recording through the same components, and leaves out everything that would need one. `make demo` builds it into `dist-demo/`, a folder of static files, and CI publishes the same build on GitHub Pages.
 
-`make record-demo` makes the recording. It starts the server itself, lets 8 users ask 3 questions each with batching on, does the same with batching off, and records one Playground answer with its candidates. It writes three files to `src/data/recordings/`:
+`make record-demo` makes the recording. It starts the server itself, lets 8 users ask 3 questions each with batching on, does the same with batching off, and records one Playground answer. It does not start on battery or on a busy or warm Mac, because the recording would show a slow server. The three files are in `src/data/recordings/`:
 
-- Each run has the time of every request (sent, first token, done) and what `/v1/stats` said four times a second. The lanes are drawn from the snapshots, and the numbers under them are computed from the request times.
+- Each run has the time of every request (sent, first token, done) and what `/v1/stats` said four times a second. The lanes are drawn from these snapshots, and the numbers under them are computed from the request times.
 - The answer has the text, the five most likely tokens of every step, and the server's own timing.
-
-The script does not start on battery or on a busy or warm Mac, because the recording would show a slow server.
 
 ## Where the numbers come from
 
