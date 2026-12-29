@@ -46,7 +46,9 @@ describe('the recordings in this repository', () => {
     for (const file of Object.values(written) as Array<{ machine: object }>) {
       expect(Object.keys(file.machine)).toEqual(known);
       const text = JSON.stringify(file);
-      for (const secret of [userInfo().username, hostname(), '/Users/', '/home/', '.local', '@']) expect(text).not.toContain(secret);
+      for (const secret of ['/Users/', '/home/', '.local', '@']) expect(text).not.toContain(secret);
+      // Whole words, because "max" is also in max_tokens and "Mac" in MacBook.
+      for (const name of [userInfo().username, hostname()]) expect(text.split(/[^\w.-]+/)).not.toContain(name);
     }
   });
 });

@@ -5,6 +5,13 @@
   font-weight: 500;
 }
 
+/* No room for both on a small phone, and the label under the title says that it is a recording. */
+@media (max-width: 380px) {
+  .brand .muted {
+    display: none;
+  }
+}
+
 .demo-intro {
   display: flex;
   flex-direction: column;

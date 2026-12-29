@@ -28,7 +28,7 @@ export function LoadingBanner() {
   }, []);
   return (
     <div className="banner banner-loading">
-      <p role="status">Loading the model.</p>
+      <p role="status">Loading the model. The first start also downloads it, which takes a few minutes.</p>
       <span className="num" aria-hidden="true">
         {seconds} s
       </span>
