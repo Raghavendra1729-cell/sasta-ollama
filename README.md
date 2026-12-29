@@ -11,7 +11,7 @@ A small LLM server for Apple Silicon that answers several users at once on one G
   </picture>
 </p>
 
-The same 8 users with batching on and with batching off, recorded on 29 December 2026 and played 10 times faster here. Each bar is one answer. With batching, one step of the GPU writes the next token of every running answer.
+The same 8 users with batching on and with batching off, recorded on 29 December 2026 and played 10 times faster here. I recorded them apart from the load test, so their numbers differ a little from the table below. Each bar is one answer. With batching, one step of the GPU writes the next token of every running answer.
 
 ## What I measured
 
