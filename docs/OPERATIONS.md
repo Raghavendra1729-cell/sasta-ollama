@@ -103,7 +103,7 @@ grep req_50a3b5ce0adf /tmp/sasta.log
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests:
 
-- `check` on macOS, because the server is for Apple Silicon: ruff, pytest on the fake model, `pip-audit`.
+- `check` on Linux, with MLX on the CPU: ruff, pytest on the fake model, `pip-audit`. The tests with the real model I run on my Mac (`make test-gpu`).
 - `frontend` on Linux: the UI build, its tests, `npm audit --audit-level=high`.
 - `pages`, only on `main` and only when the other two have passed: it publishes the recorded demo that `frontend` has built. It is the only job with write permission.
 

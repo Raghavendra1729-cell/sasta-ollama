@@ -15,10 +15,10 @@ permissions:
 
 jobs:
   check:
-    # The server is for Apple Silicon, so the tests run there. A pinned image gets a runner
-    # sooner than macos-latest did.
-    runs-on: macos-15
-    timeout-minutes: 30
+    # These tests use a fake model on the CPU, so they need no Mac. GitHub often has no free Mac
+    # machine, and then the run failed before it started. The real model is tested on my own Mac.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -26,7 +26,8 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: backend/requirements*.txt
-      - run: pip install -r backend/requirements-dev.txt
+      # On Linux, MLX is a package without a backend. "cpu" adds one, in the pinned version.
+      - run: pip install -r backend/requirements-dev.txt "mlx[cpu]"
       - run: ruff check backend scripts
       - run: ruff format --check backend scripts
       - run: pytest
