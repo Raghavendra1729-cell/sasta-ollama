@@ -1,6 +1,6 @@
 # Running and monitoring
 
-Sasta Ollama runs only on my Mac. The model uses the Mac's GPU through MLX: a Linux container on a Mac cannot reach that GPU, and a cloud VM does not have one. So there is no container image and no VM. Only the [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) is online, as static files without a model ([D17](DECISIONS.md#d17-a-recorded-demo-and-no-hosted-model)).
+Sasta Ollama runs on an Apple Silicon Mac and is not hosted. The model uses the Mac's GPU through MLX: a Linux container on a Mac cannot reach that GPU, and a cloud VM does not have one. So there is no container image and no VM. Only the [recorded demo](https://raghavendra1729-cell.github.io/sasta-ollama/) is online, as static files without a model ([D17](DECISIONS.md#d17-a-recorded-demo-and-no-hosted-model)).
 
 My gateway and the monitoring are optional. The server never calls them, so it works the same when they are stopped.
 
@@ -79,7 +79,7 @@ If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta
 
 ## Logs
 
-One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves three lines with the same `request_id`: `request queued`, then `request finished` with its token counts and times (or `request failed` with the error), and `request` with the status and duration of the HTTP call. A refused request leaves only the last one. A client that left shows up as finished, with `finish_reason` `cancelled`.
+One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves three lines with the same `request_id`: `request queued`, then `request finished` with its token counts and times (or `request failed` with the error), and `request` with the status and duration of the HTTP call. A refused request leaves only the last one. The page and Prometheus ask for `/health`, `/v1/stats` and `/metrics` all the time, so these lines are only there with `LOG_LEVEL=DEBUG`, or when the call failed. A client that left shows up as finished, with `finish_reason` `cancelled`.
 
 To follow one request, search for the `X-Request-Id` of its response:
 

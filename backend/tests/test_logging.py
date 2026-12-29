@@ -19,6 +19,10 @@ def make_client() -> TestClient:
     def ping():
         return {"request_id": request_id_var.get()}
 
+    @app.get("/health")
+    def health():
+        return {}
+
     @app.get("/slow-stream")
     def slow_stream():
         def chunks():
@@ -82,6 +86,15 @@ def test_access_log_duration_covers_the_whole_stream(caplog):
     fields = [r.fields for r in caplog.records if r.name == "sasta_ollama.access"][0]
     assert fields["status"] == 200 and fields["path"] == "/slow-stream"
     assert fields["duration_ms"] >= 140
+
+
+def test_what_the_page_asks_for_all_the_time_is_only_in_the_debug_log(caplog):
+    client = make_client()
+    with caplog.at_level(logging.DEBUG, logger="sasta_ollama.access"):
+        client.get("/health")
+        client.get("/v1/stats")
+    levels = [r.levelname for r in caplog.records if r.name == "sasta_ollama.access"]
+    assert levels == ["DEBUG", "INFO"], "a failed call has to stay visible"
 
 
 def test_unhandled_error_is_500_with_request_id():
