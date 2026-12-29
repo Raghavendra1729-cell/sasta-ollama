@@ -1,7 +1,9 @@
 import type { Step } from '../hooks/useChatStream';
+import { chosenOf } from '../lib/answer';
 import { percent, showToken } from '../lib/format';
 
 export function StepDetail({ step }: { step: Step }) {
+  const chosen = chosenOf(step);
   return (
     <>
       <span className="step-head">
@@ -19,7 +21,7 @@ export function StepDetail({ step }: { step: Step }) {
           <span className="empty">No probabilities for this step.</span>
         ) : (
           step.top5.map((c, i) => (
-            <span key={i} className={`cand ${c.token === step.text ? 'is-chosen' : ''}`} title={c.token}>
+            <span key={i} className={`cand ${c === chosen ? 'is-chosen' : ''}`} title={c.token}>
               <span className="cand-token" translate="no">
                 {showToken(c.token)}
               </span>

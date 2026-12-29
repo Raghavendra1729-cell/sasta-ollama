@@ -113,14 +113,14 @@ export const PlaygroundPage = memo(function PlaygroundPage({ status }: { status:
             <button type="button" className="btn btn-primary" onClick={generate} disabled={!ready || run.running || !prompt.trim() || retryIn > 0}>
               {retryIn > 0 ? `Retry in ${retryIn}` : run.running ? 'Generating' : 'Generate'}
             </button>
+            <button type="button" className="btn" onClick={() => { clear(); setSelected(null); }} disabled={!canClear}>
+              Clear
+            </button>
             {run.running && (
               <button type="button" className="btn btn-danger" onClick={stop}>
                 Stop
               </button>
             )}
-            <button type="button" className="btn" onClick={() => { clear(); setSelected(null); }} disabled={!canClear}>
-              Clear
-            </button>
             <NotReady status={status}>The model is not ready.</NotReady>
           </div>
 

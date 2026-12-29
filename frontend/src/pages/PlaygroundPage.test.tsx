@@ -47,8 +47,9 @@ describe('PlaygroundPage', () => {
   it('shows the empty state before the first run', () => {
     render(<PlaygroundPage status="ready" />);
     expect(screen.getByText(/Ask something to see each word/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Why is a hash map lookup fast?' }));
-    expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('Why is a hash map lookup fast?');
+    const question = 'Explain in two sentences why a hash map lookup is fast.';
+    fireEvent.click(screen.getByRole('button', { name: question }));
+    expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe(question);
   });
 
   it('renders one button per token, selects on click, and sends debug', async () => {
@@ -62,6 +63,12 @@ describe('PlaygroundPage', () => {
     expect(world.getAttribute('aria-pressed')).toBe('true');
     expect(document.getElementById('step-1')?.getAttribute('aria-pressed')).toBe('true');
     expect(sentBody(fetchMock).debug).toBe(true);
+  });
+
+  it('has Stop as the last button, so a double click on it does not hit Clear', () => {
+    send(vi.fn(() => new Promise(() => {})));
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names.indexOf('Stop')).toBe(names.indexOf('Clear') + 1);
   });
 
   it('sends no debug when alternatives are off and says so', async () => {
