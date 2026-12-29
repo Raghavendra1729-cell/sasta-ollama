@@ -15,7 +15,7 @@ The same 8 users with batching on and with batching off, recorded on 29 December
 
 ## What I measured
 
-Tokens per second of all users together, with the median time to first token in brackets. Each user sends 3 different questions one after another, at most 128 tokens each. MacBook Air M2, 16 GB, 29 December 2026, with `mlx-community/Qwen2.5-3B-Instruct-4bit`. The three servers took turns, every run started on a cool Mac, and each number is the median of 3 runs.
+Tokens per second of all users together, with the median time to first token in brackets. Each user sends 3 different questions one after another, at most 128 tokens each. MacBook Air M2, 16 GB, 29 December 2026, with `mlx-community/Qwen2.5-3B-Instruct-4bit`. The three servers took turns, and every run started on a cool Mac. Each case ran 3 times, and the table shows the run with the middle speed.
 
 | Users | My server, batching on | My server, batching off | `mlx_lm.server`, same model file |
 |---|---|---|---|
@@ -35,8 +35,8 @@ Tokens per second of all users together, with the median time to first token in 
 - **My server is 9 to 15% faster than `mlx_lm.server`**, the server that comes with mlx-lm, with 1 to 4 users. With 8 users the table shows 20%, but a part of that is not speed: in each run `mlx_lm.server` refused 1 or 2 of the 24 requests, so its batch was not full to the end. The median time between two tokens was 37.5 ms on mine and 42.7 ms there, which is 14%.
 - **My test of 15 December was not fair to `mlx_lm.server`.** With 8 users it got only 90.7, and my server got 157.6. It ran last, probably on a warm Mac, so I measured again in turns.
 - **41 of 48 answers are the same, token for token**, with 8 users at once and with one request at a time (temperature 0). The other 7 part where the two tokens were almost equally likely, less than 1 percentage point apart.
-- **A repeated system prompt is read once.** With a prompt of 806 tokens, the first token came after 117 ms instead of 2,397 ms.
-- **Shorter stops when somebody joins.** With 8 users the longest stop in a stream went from 1.7 and 2.0 s to 0.5 and 0.6 s, after I made the server read new prompts in smaller pieces and keep less freed memory. In return, somebody who joins with a long prompt waits about 6% longer.
+- **A repeated system prompt is read once.** With a prompt of 806 tokens, the first token came after 117 ms instead of 2,397 ms (15 December).
+- **Shorter stops when somebody joins.** With 8 users the longest stop in a stream went from 1.7 and 2.0 s to 0.5 and 0.6 s (two runs each, 27 December), after I made the server read new prompts in smaller pieces and keep less freed memory. In return, somebody who joins with a long prompt waits about 6% longer.
 
 The method, both load tests and all result files are in [docs/TESTING.md](docs/TESTING.md).
 
