@@ -1,6 +1,6 @@
 # Decisions
 
-Each entry says what I picked, what it costs, and what I did not pick and why. The numbers are in [TESTING.md](TESTING.md).
+Each entry says what I picked, what I did not pick, and why. Where a choice has a price, that is there too. The numbers are in [TESTING.md](TESTING.md).
 
 ## Tools
 
@@ -52,7 +52,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** The next tokens of all rows are picked in one computation on the GPU, each row with its own temperature, top-k and top-p, and Python reads the result once per step. The sort for top-k and top-p only runs when some row needs it.
 
-**Alternative.** Sampling row by row, which was the first version. With the default settings (temperature 0.7, top_p 0.9) every row paid a sort of the whole vocabulary and made Python wait for the GPU, in every step.
+**Alternative.** Sampling row by row, which an earlier version did. With the default settings (temperature 0.7, top_p 0.9) every row paid a sort of the whole vocabulary and made Python wait for the GPU, in every step.
 
 ## D6. One GPU thread
 
@@ -67,7 +67,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** A request waits in the queue for a free batch slot, and only a full queue (`MAX_QUEUE` waiting) gets 429. Memory is bounded by the settings and not checked at run time: `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 at 36,864 bytes per token is at most about 2.4 GB, on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GiB, which is 1.07 GB ([INCIDENTS.md](INCIDENTS.md#freed-memory-grew-to-9-gb-in-a-burst-of-long-prompts)).
 
-**Alternative.** Admitting nobody above a `MEMORY_LIMIT_GB`, which the first version did. With these sizes it could never fire, and it ignored the freed arrays, so it looked like protection without being any.
+**Alternative.** Admitting nobody above a `MEMORY_LIMIT_GB`, which an earlier version did. With these sizes it could never fire, and it ignored the freed arrays, so it looked like protection without being any.
 
 ## D8. Prefix cache for system prompts only
 
@@ -119,7 +119,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** The server calls `sys.setswitchinterval(0.001)` at start, and the route sends everything that is queued for a request at once.
 
-**Why.** With Python's default of 5 ms the GPU thread can wait behind the event loop in every step ([INCIDENTS.md](INCIDENTS.md#the-same-load-was-much-slower-through-http-than-in-process)). The 1 ms rests on one quick try with 8 users that was clearly faster. The code was older then, and I did not keep the numbers.
+**Why.** Only one Python thread runs at a time, and the switch interval is how long it may keep the others waiting. With the default of 5 ms the GPU thread can lose that time to the event loop in every step ([INCIDENTS.md](INCIDENTS.md#the-same-load-was-much-slower-through-http-than-in-process)). The 1 ms rests on one quick try with 8 users that was clearly faster. The code was older then, and I did not keep the numbers.
 
 ## D16. What the benchmark compares
 
