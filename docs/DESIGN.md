@@ -23,17 +23,9 @@ flowchart TB
 
 Three kinds of threads share the work, and only the GPU thread touches the model. The two queues in the middle are the only way a request goes in and its tokens come out, so a slow client never holds up the GPU.
 
-| In `backend/app/` | What it does |
-|---|---|
-| `api/` | Everything HTTP: routes, checks, SSE, body size, request id, shared secret |
-| `services/scheduler.py` | The loop. Nothing in `services/` ever sees HTTP |
-| `services/engine.py`, `batch.py` | Model calls and prefill, the batch cache |
-| `services/sampler.py`, `stops.py` | Picking tokens, text and stop strings |
-| `services/model_host.py` | Loads the model in the background |
-| `services/metrics.py`, `prometheus.py` | Counters and the Prometheus text |
-| `schemas/`, `errors.py`, `config.py` | The request model with the refused fields, the error shape, every setting |
+The picture has the files of `backend/app/` that each thread runs. The others: `services/model_host.py` loads the model in the background, `services/metrics.py` and `services/prometheus.py` count, `schemas/` has the request model with the refused fields, `errors.py` the error shape, and `config.py` every setting. Only `api/` knows HTTP.
 
-`frontend/` is the UI, `scripts/` has the load test and the checks, `bench/` the questions and the results, `monitoring/` Prometheus and Grafana.
+Outside the backend, `frontend/` is the UI, `scripts/` has the load test and the checks, `bench/` the questions and the results, and `monitoring/` Prometheus and Grafana.
 
 ## One request
 
