@@ -8,7 +8,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="unused")
 reply = client.chat.completions.create(
     model="mlx-community/Qwen2.5-3B-Instruct-4bit",
-    messages=[{"role": "user", "content": "In one sentence, what is a KV cache?"}],
+    messages=[{"role": "user", "content": "In one sentence, what is a load balancer?"}],
     max_tokens=60,
     temperature=0,
 )
@@ -29,7 +29,7 @@ Any `api_key` works, unless `SHARED_SECRET` is set. Then pass the secret as `api
   "model": "mlx-community/Qwen2.5-3B-Instruct-4bit",
   "messages": [
     {"role": "system", "content": "You are brief."},
-    {"role": "user", "content": "What is a KV cache?"}
+    {"role": "user", "content": "What is a load balancer?"}
   ],
   "max_tokens": 128,
   "temperature": 0.7,

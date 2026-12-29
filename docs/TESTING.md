@@ -68,7 +68,7 @@ When `SHARED_SECRET` is set, export it in the shell first.
 - **The other server's prompt cache.** `mlx_lm.server` keeps the last 10 conversations by default. `distinct` runs it with `--prompt-cache-size 0`, which keeps nothing (I checked the source of mlx-lm 0.32.2). `shared-system` runs it with the default, since reusing a shared prefix is fair there.
 - **Counting tokens.** Both servers' answers are counted by encoding the returned text with the model's tokenizer, because `mlx_lm.server` also counts the final stop token and mine does not.
 - **Failed requests** count as errors and are left out of the times and speeds.
-- **Percentiles.** The files have a p95 only from 20 requests on and a p99 only from 100 on.
+- **Medians and percentiles** are always a value that was really measured. With an even number of values, the median is the lower of the two in the middle. The files have a p95 only from 20 requests on and a p99 only from 100 on.
 
 ### 29 December 2026: the servers in turns
 
@@ -181,7 +181,7 @@ make same-answers
 
 The script asks 48 questions from `bench/questions.txt` at temperature 0, with at most 128 tokens each: once with batching off, and once with batching on and 8 users at the same time. Then it compares the answers token by token. Where two of them part, it writes down how likely the model found both tokens.
 
-Result of 29 December 2026 (`bench/results/same-answers-20261229-042844.json`): 41 of 48 answers are the same. The other 7 part where the two tokens were at most 0.8 percentage points apart. [D11](DECISIONS.md#d11-what-same-answer-means) says why that can happen.
+Result of 29 December 2026 (`bench/results/same-answers-20261229-042844.json`): 41 of 48 answers are the same. The other 7 part where the two tokens were at most 0.8 percentage points apart. A second run gave 42 (`bench/results/same-answers-20261229-060052.json`), because which requests share a batch depends on timing. [D11](DECISIONS.md#d11-what-same-answer-means) says why that can happen.
 
 ## 6. Prefix cache check
 
