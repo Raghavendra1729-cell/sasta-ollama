@@ -119,7 +119,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** The server calls `sys.setswitchinterval(0.001)` at start, and the route sends everything that is queued for a request at once.
 
-**Why.** Only one Python thread runs at a time, the one that holds the GIL. The GPU thread gives it up whenever it waits for MLX, and with Python's default of 5 ms it can then wait behind the event loop, which formats the stream. This rests on one quick try with 8 users that was clearly faster. The code was older then, and I did not keep the numbers.
+**Why.** With Python's default of 5 ms the GPU thread can wait behind the event loop in every step ([INCIDENTS.md](INCIDENTS.md#the-same-load-was-much-slower-through-http-than-in-process)). The 1 ms rests on one quick try with 8 users that was clearly faster. The code was older then, and I did not keep the numbers.
 
 ## D16. What the benchmark compares
 
