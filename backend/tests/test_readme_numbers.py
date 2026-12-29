@@ -57,6 +57,7 @@ def test_the_sentences_under_the_table_have_the_numbers_of_the_files(numbers):
     gaps = on[8]["itl_p50"], other[8]["itl_p50"]
     assert f"{gaps[0]:.1f} ms on mine and {gaps[1]:.1f} ms there" in README
     assert f"which is {percent(gaps[1], gaps[0])}%" in README
+    assert f"({gaps[0]:.1f} ms against {on[1]['itl_p50']:.1f} ms)" in README
 
 
 @pytest.mark.parametrize("batching", ["on", "off"])
