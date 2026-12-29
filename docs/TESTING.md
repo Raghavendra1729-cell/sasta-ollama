@@ -10,18 +10,16 @@ These run the real `Batch`, `Engine`, `BatchScheduler` and API on top of a fake 
 
 | File | What it checks |
 |---|---|
-| `test_batch.py` | The batch cache: left padding, a position per row, the mask, adding and removing rows, trimming padding that all rows share |
+| `test_batch.py` | The batch cache: padding, positions, the mask, adding and removing rows |
 | `test_scheduler.py` | The loop: the same tokens alone and in a batch, rows that join, leave or are cancelled at any point, prefill in groups and in chunks, limits, failures, shutdown |
-| `test_api.py` | The HTTP side: OpenAI format, a 400 for every field I do not implement, 429 and size limits before tokenizing, the shared secret, 503 while loading, a client that leaves |
+| `test_api.py` | The HTTP side: OpenAI format, refused fields, 429 and size limits before tokenizing, the shared secret, 503 while loading, a client that leaves |
 | `test_openai_client.py` | The official `openai` Python client against the app on a real port |
-| `test_sampler.py`, `test_stops.py`, `test_prefix_cache.py`, `test_config_and_schema.py`, `test_logging.py` | One part each: choosing tokens, stop strings, the prefix cache, settings and request format, logs |
+| `test_sampler.py`, `test_stops.py`, `test_prefix_cache.py`, `test_config_and_schema.py`, `test_logging.py` | One part each |
 | `test_monitoring.py` | Every metric name in the Grafana dashboard and the alerts is exported |
-| `test_*_script.py`, `test_quiet_mac.py` | The scripts that measure, against servers that answer at once, and that they do not start on battery or on a busy or warm Mac |
+| `test_*_script.py`, `test_quiet_mac.py` | The scripts that measure, against servers that answer at once |
 | `test_readme_numbers.py` | The tables, the chart and the numbers in the README are the ones from the result files |
 
-The tests never read `.env`, so my own settings do not change the result.
-
-Result on my Mac (29 December 2026): 302 passed, 12 deselected (the real-model tests) in 23 s.
+On my Mac (29 December 2026): 302 passed in 23 s, with the 12 real-model tests left out.
 
 ## 2. Real-model tests (run locally)
 
@@ -38,11 +36,11 @@ These load `mlx-community/Qwen2.5-3B-Instruct-4bit` and run at temperature 0. In
 - Two requests share a cached system prompt.
 - A long prompt is read in small chunks while another row is writing.
 
-One thing is allowed, a flip between two tokens that are almost equally likely ([D11](DECISIONS.md#d11-what-same-answer-means)), and the test prints where it was. The tests also check that the rows ran together.
+Only a flip between two tokens that are almost equally likely is allowed ([D11](DECISIONS.md#d11-what-same-answer-means)), and the test prints where it was. The tests also check that the rows ran together, so a silent fall back to one at a time would fail.
 
-Three more tests: a request alone gives the same tokens as a plain mlx-lm loop without my batch code, 20 sanity prompts (sums, capitals, repeat a word) get the expected answer alone and in batches of 8, and the `openai` client gets the same text with and without `stream`.
+The other tests compare a request alone with a plain mlx-lm loop without my batch code, ask 20 sanity prompts (sums, capitals, repeat a word) alone and in batches of 8, and use the `openai` client with and without `stream`.
 
-Result (29 December 2026): 12 passed in 53 s.
+On my Mac (29 December 2026): 12 passed in 53 s.
 
 ## 3. Load test
 
@@ -58,17 +56,17 @@ make loadtest ARGS="--scenario shared-system --url http://127.0.0.1:8080/v1 --la
 make loadtest-compare                       # one table from every file in bench/results/
 ```
 
-When `SHARED_SECRET` is set, export it in the shell first. The scripts send it as `X-Shared-Secret`.
+When `SHARED_SECRET` is set, export it in the shell first.
 
 ### Method
 
 `scripts/loadtest.py` plays 1, 2, 4 and 8 users in a closed loop: each user sends 3 streamed requests one after the other, with `max_tokens` 128 and temperature 0. One warm-up request is thrown away. Each number of users runs 3 times, and the tables show the run with the middle total speed.
 
 - **Every request gets its own question** from `bench/questions.txt` (240 lines), so a server cannot answer from a cache of a repeated prompt.
-- **Scenarios.** `distinct` (the default) has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, which is the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,450 tokens at once, one per user, with `max_tokens` 64. It shows how long the last of a burst waits for its first token and how long running rows pause.
-- **The other server's prompt cache.** `mlx_lm.server` keeps the last 10 conversations by default. `distinct` runs it with `--prompt-cache-size 0`, which keeps nothing. `shared-system` runs it with the default, since reusing a shared prefix is fair there. I checked this in the source of mlx-lm 0.32.2.
-- **Counting tokens.** Both servers' answers are counted by encoding the returned text with the model's tokenizer, because `mlx_lm.server` counts the final stop token in its `usage` and mine does not.
-- **Failed requests** are counted as errors and left out of the times and speeds.
+- **Scenarios.** `distinct` (the default) has no system prompt. `shared-system` puts the same 200-token system prompt in front of every question, the case my prefix cache is for. `long-burst` sends 5, then 8, requests of about 2,450 tokens at once, one per user with `max_tokens` 64. It shows how long the last of a burst waits for its first token and how long running rows pause.
+- **The other server's prompt cache.** `mlx_lm.server` keeps the last 10 conversations by default. `distinct` runs it with `--prompt-cache-size 0`, which keeps nothing (I checked the source of mlx-lm 0.32.2). `shared-system` runs it with the default, since reusing a shared prefix is fair there.
+- **Counting tokens.** Both servers' answers are counted by encoding the returned text with the model's tokenizer, because `mlx_lm.server` also counts the final stop token and mine does not.
+- **Failed requests** count as errors and are left out of the times and speeds.
 - **Percentiles.** The files have a p95 only from 20 requests on and a p99 only from 100 on.
 
 ### 29 December 2026: the servers in turns
@@ -89,7 +87,7 @@ This is the table in the README. My Mac has no fan and gets slower when it is wa
 | 8 | median and longest gap between tokens | 37.5, 417 ms | 22.1, 63 ms | 42.7, 1436 ms |
 
 - **Refused requests.** With 8 users `mlx_lm.server` refused 2, 2 and 1 of the 24 requests (`ConnectError`), always the first request of a user, when all 8 connect at the same moment. It uses Python's `ThreadingHTTPServer`, whose queue for new connections holds 5. A user whose first request is refused sends only 2, so the batch is smaller at the end and the total speed drops. That is why the README also gives the time between two tokens.
-- **Heat.** A run with batching off and 8 users takes more than 70 seconds, and after each of the three the Mac was at heat level 2. So I compare batching with the best number of batching off, 42.5 tok/s. All other runs ended at level 0 or 1.
+- **Heat.** With batching off and 8 users a run takes more than 70 seconds, and after each of the three the Mac was at heat level 2. So I compare batching with the best number of batching off, 42.5 tok/s. All other runs ended at level 0 or 1.
 
 Files: [batching on](../bench/results/sasta-batching-on-distinct-20261229-041510.json), [batching off](../bench/results/sasta-batching-off-distinct-20261229-041510.json), [mlx_lm.server](../bench/results/mlx-lm-server-distinct-20261229-041510.json).
 
@@ -178,9 +176,9 @@ The usual gap between tokens was 21 to 23 ms in all four. So the change helps wh
 make same-answers
 ```
 
-The script asks 48 questions from `bench/questions.txt` at temperature 0, with at most 128 tokens each: once with batching off, one at a time, and once with batching on and 8 users at the same time. Then it compares the answers token by token, and for each one that differs it writes down where the two part and how likely the model found the two tokens there.
+The script asks 48 questions from `bench/questions.txt` at temperature 0, with at most 128 tokens each: once with batching off, and once with batching on and 8 users at the same time. Then it compares the answers token by token. Where two of them part, it writes down how likely the model found both tokens.
 
-Result of 29 December 2026 (`bench/results/same-answers-20261229-042844.json`): 41 of 48 answers are the same. The other 7 part where the two tokens were at most 0.8 percentage points apart, and go on with different words from there ([D11](DECISIONS.md#d11-what-same-answer-means) says why).
+Result of 29 December 2026 (`bench/results/same-answers-20261229-042844.json`): 41 of 48 answers are the same. The other 7 part where the two tokens were at most 0.8 percentage points apart. [D11](DECISIONS.md#d11-what-same-answer-means) says why that can happen.
 
 ## 6. Prefix cache check
 
@@ -188,9 +186,7 @@ Result of 29 December 2026 (`bench/results/same-answers-20261229-042844.json`): 
 make prefix-check
 ```
 
-This clears the cache, sends a request with a long system prompt once cold and 4 times warm, and compares the time to first token and the text of the answers.
-
-Result of 15 December 2026 (`bench/results/prefix-check-20261215-053950.json`): 806 prompt tokens, 2396.6 ms cold, 117.0 ms warm (median of 4), and all answers identical.
+The script sends a request with a long system prompt, once cold and 4 times warm. Result of 15 December 2026 (`bench/results/prefix-check-20261215-053950.json`): with 806 prompt tokens the first token came after 2396.6 ms cold and 117.0 ms warm (median of 4), and all answers were identical.
 
 ## 7. Tokenizer thread check
 
@@ -202,6 +198,6 @@ Result of 15 December 2026 (`bench/results/prefix-check-20261215-053950.json`): 
 cd frontend && npm test
 ```
 
-37 test files, 209 tests on 29 December 2026 (Vitest and Testing Library). They cover the code that reads the stream (a frame that is split in the middle of a line, an error frame, a stream that closes before `[DONE]`), the polling, the lanes, the player of the recorded run, the panel with the load test results and the error states. CI runs them after building the UI and the demo.
+On my Mac (29 December 2026): 209 tests in 37 files passed, with Vitest and Testing Library. They cover the code that reads the stream (a frame that is split in two, an error frame, a stream that ends too early), the polling, the lanes, the player of the recorded run and the error states.
 
-After a new recording, `make record-demo` runs a UI test that reads the three files as the page does: the same load on the same machine in both runs, every question answered, and no name of a person or a computer in them.
+After a new recording, `make record-demo` also checks the three files: the same load on the same machine in both runs, every question answered, and no name of a person or a computer in them.
