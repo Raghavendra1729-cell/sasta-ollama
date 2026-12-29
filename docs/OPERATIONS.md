@@ -31,20 +31,6 @@ They come from `.env` ([.env.example](../.env.example) has all of them).
 - **Secret.** With a `HOST` other than `127.0.0.1` or `localhost`, set `SHARED_SECRET` too. The server logs a warning when it is empty.
 - **Memory.** With these settings: about 1.75 GB for the model, and at most 2.4 GB for the running rows ([D7](DECISIONS.md#d7-limits-wait-for-a-slot-429-for-a-full-queue)), 1 GB of freed arrays that MLX keeps, and 512 MB of prefix cache.
 
-## What connects to the server
-
-```mermaid
-flowchart TB
-    U["Browser or<br/>openai client"] -->|"UI and /v1"| S["Sasta Ollama<br/>127.0.0.1:8000"]
-    G["My gateway, on the<br/>Mac or in Docker"] -->|"chat and /health"| S
-    subgraph K["Docker: make monitoring-up"]
-        F["Grafana<br/>127.0.0.1:3005"] -->|"queries"| P["Prometheus<br/>127.0.0.1:9095"]
-    end
-    P -->|"/metrics every 5 s"| S
-```
-
-Everything here runs on my Mac. The server never calls the gateway or the monitoring, so it works the same when they are stopped.
-
 ## With my gateway on the same Mac
 
 The gateway can use this server as its provider `sasta`, and keeps the keys and rate limits per client ([D13](DECISIONS.md#d13-limits-only-protect-this-mac-rate-limiting-belongs-to-the-gateway)). The gateway that is online runs on a VM and has no Sasta.
@@ -58,24 +44,18 @@ A gateway outside this Mac needs a tunnel to port 8000. Set `SHARED_SECRET` befo
 
 ## Metrics
 
-`GET /metrics` returns Prometheus text from the same counters as `/v1/stats`.
+`GET /metrics` returns Prometheus text from the same counters as `/v1/stats`, and every metric has a line there that explains it. These are the ones I look at:
 
-| Name | Type | Tells you |
-|---|---|---|
-| `sasta_build_info` | gauge | always 1; the labels `version`, `model` and `batching` say what is running |
-| `sasta_model_loaded` | gauge | 1 when the model is loaded, 0 while it loads or if loading failed |
-| `sasta_requests_total` | counter | requests by `status`: `ok`, `error`, `cancelled`, `rejected` (the 429s) |
-| `sasta_rejected_requests_total` | counter | 429s by `reason`; `queue_full` is the only one |
-| `sasta_tokens_generated_total` | counter | tokens produced; its rate is tokens per second |
-| `sasta_active_requests`, `sasta_waiting_requests` | gauge | requests in the batch, requests in the queue |
-| `sasta_max_batch`, `sasta_queue_limit` | gauge | `MAX_BATCH` and `MAX_QUEUE` |
-| `sasta_ttft_seconds` | histogram | time to first token |
-| `sasta_inter_token_seconds` | histogram | gap between two tokens of one request |
-| `sasta_prefill_pass_seconds` | histogram | one pass that reads prompt tokens; the running requests wait for it |
-| `sasta_prompt_tokens_prefilled_total`, `sasta_prompt_tokens_cached_total` | counter | prompt tokens of finished requests that the model read, and those that came from the prefix cache |
-| `sasta_prefix_cache_hits_total`, `sasta_prefix_cache_misses_total` | counter | prefix-cache lookups |
-| `sasta_prefix_cache_entries`, `sasta_prefix_cache_bytes` | gauge | what the prefix cache holds now |
-| `sasta_memory_bytes`, `sasta_buffer_pool_bytes` | gauge | MLX's active memory, and the freed arrays it keeps on top of that |
+| Name | Tells you |
+|---|---|
+| `sasta_ttft_seconds` | time to first token |
+| `sasta_inter_token_seconds` | gap between two tokens of one request |
+| `sasta_prefill_pass_seconds` | one pass that reads prompt tokens; the running requests wait for it |
+| `sasta_tokens_generated_total` | its rate is tokens per second |
+| `sasta_active_requests`, `sasta_waiting_requests` | requests in the batch, requests in the queue |
+| `sasta_requests_total` | requests by `status`: `ok`, `error`, `cancelled`, `rejected` (the 429s) |
+| `sasta_prefix_cache_hits_total`, `sasta_prefix_cache_misses_total` | prefix-cache lookups |
+| `sasta_memory_bytes`, `sasta_buffer_pool_bytes` | MLX's active memory, and the freed arrays it keeps on top of that |
 
 While the model loads, or if loading failed, `/metrics` answers 200 with only `sasta_build_info` and `sasta_model_loaded 0`. With a 503, Prometheus would mark the target as down, and "still loading" and "stopped" would look the same. Queue wait and request duration are in the logs.
 
@@ -88,7 +68,7 @@ make monitoring-up      # Grafana on http://127.0.0.1:3005, Prometheus on http:/
 make monitoring-down    # stops both and keeps the stored metrics
 ```
 
-Both listen on `127.0.0.1` only, and their project name and ports differ from my gateway's stack, so both stacks can run. Grafana opens without a login, as a viewer, so the dashboard is changed in its file. I stop both before a benchmark.
+Prometheus reads `/metrics` every 5 s, and Grafana reads from Prometheus. Both listen on `127.0.0.1` only, and their project name and ports differ from my gateway's stack, so both stacks can run. Grafana opens without a login, as a viewer, so the dashboard is changed in its file. I stop both before a benchmark.
 
 If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta_token` (git ignores it) and uncomment the `authorization:` block in `monitoring/prometheus.yml`.
 
@@ -97,16 +77,13 @@ If `SHARED_SECRET` is set, put the secret alone on one line in `monitoring/sasta
 
 ## Logs
 
-One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves these lines with the same `request_id`:
+One JSON object per line on stdout, level from `LOG_LEVEL`. There is no log file, and prompts and answers are never logged. A chat request leaves three lines with the same `request_id`:
 
-| `msg` | Extra fields |
-|---|---|
-| `request queued` | `prompt_tokens`, `max_tokens`, `waiting` |
-| `request finished` | `finish_reason` (`cancelled` when the client left), token counts, `queue_wait_ms`, `ttft_ms`, `tpot_ms`, `p95_itl_ms`, `total_ms`, `decode_tps` |
-| `request failed`, instead of finished | `error`, `prompt_tokens`, `decode_tokens` |
-| `request` | `method`, `path`, `status`, `duration_ms` |
+- `request queued`, with the length of the prompt and of the queue.
+- `request finished`, with the `finish_reason` (`cancelled` when the client left), the token counts, and times such as `queue_wait_ms`, `ttft_ms` and `total_ms`. Or `request failed`, with the error.
+- `request`, with the method, path, status and duration of the HTTP call.
 
-To follow one request, search for the `X-Request-Id` of its response:
+The id is the `X-Request-Id` of the response:
 
 ```sh
 make start | tee /tmp/sasta.log
@@ -130,6 +107,6 @@ grep req_50a3b5ce0adf /tmp/sasta.log
 
 - `check` on macOS, because the server is for Apple Silicon: ruff, pytest on the fake model, `pip-audit`.
 - `frontend` on Linux: the UI build, its tests, `npm audit --audit-level=high`.
-- `pages`, only on a push to `main` and only when the other two have passed: it publishes the recorded demo that `frontend` has built. It is the only job that may write to GitHub Pages, and no job may write to the repo.
+- `pages`, only on `main` and only when the other two have passed: it publishes the recorded demo that `frontend` has built. It is the only job that may write to GitHub Pages, and no job may write to the repo.
 
 The actions are pinned by commit sha, and Dependabot opens weekly update pull requests.
