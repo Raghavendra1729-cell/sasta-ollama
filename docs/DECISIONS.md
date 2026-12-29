@@ -4,8 +4,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 ## Tools
 
-- **MLX and mlx-lm** run the model on the Mac's GPU. The Qwen2 model code and the tokenizer are from mlx-lm, and I wrote everything around them myself.
-- **FastAPI and uvicorn** serve the HTTP API and the built UI from one port.
+- **MLX and mlx-lm** run the model on the Mac's GPU, and **FastAPI** serves the API and the UI.
 - **Server-sent events** carry the streamed tokens, because that is what the OpenAI client expects when `stream` is true.
 - **Prometheus text on `/metrics`**, because Prometheus reads it as it is and Grafana can draw it.
 - **React, TypeScript and Vite** make the UI, with no libraries beyond React and the Geist fonts.
@@ -15,23 +14,23 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** Qwen2's attention only touches its cache through `offset`, `update_and_fetch` and `make_mask`, so I wrote a cache class with those three and left the model code alone. Rows are padded on the left, so every row's newest token sits in the same column, and each row has its own position. [DESIGN.md](DESIGN.md#the-batch-kv-cache) shows it with an example.
 
-**Cost.** Every row is as wide as the longest one, in memory and in the attention of every step. One token takes 36,864 bytes (36 layers, keys and values, 2 heads of 128 numbers, 2 bytes each). So one request with 8,000 tokens next to seven short ones takes 8 x 8,000 x 36,864 bytes, about 2.4 GB, for about 0.3 GB of real tokens. And when a request joins or leaves, the cache of all the rows that stay is copied: about 0.3 GB with 8 rows of 1,000 tokens. With at most 8 rows and short chats that is fine on this Mac.
+**Cost.** Every row is as wide as the longest one, in memory and in every step. One token takes 36,864 bytes (36 layers, keys and values, 2 heads of 128 numbers, 2 bytes each). So one request with 8,000 tokens next to seven short ones takes 8 x 8,000 x 36,864 bytes, about 2.4 GB, for about 0.3 GB of real tokens. And when a request joins or leaves, the cache of the rows that stay is copied: about 0.3 GB with 8 rows of 1,000 tokens. With at most 8 rows and short chats that is fine on this Mac.
 
 **Alternatives.**
 
 - Right padding with one counter for all rows: the shorter rows would get wrong positions.
 - mlx-lm's own `BatchKVCache`. It also pads on the left, but it merges whole batches, and mine adds one row at a time. Writing this part was the point of the project.
-- Keeping the cache in small blocks anywhere in memory, as vLLM does. That needs no padding and no copies, but the attention code has to find the blocks, and I wanted to leave mlx-lm's model code alone.
+- The cache in small blocks anywhere in memory, as vLLM does. That needs no padding and no copies, but the attention code has to find the blocks, and I wanted to leave the model code alone.
 
 ## D2. Prefill: requests that arrive together share one forward pass
 
 **Picked.** Waiting requests are read in one pass while they fit the free slots and a budget of token positions. A prompt bigger than the budget is read alone, one chunk per turn, with a decode step for the running rows in between. The budget is `PREFILL_CHUNK_SIZE` (512) when nobody is writing and `PREFILL_CHUNK_BUSY` (128) when somebody is, because every running row waits for the pass. [DESIGN.md](DESIGN.md#the-loop) has the steps.
 
-**Cost.** While a long prompt is read, every running row waits one chunk per turn. A smaller chunk makes that pause shorter and the prompt slower to read, since each chunk is followed by a decode step. And nobody else is admitted until that prompt is read, so a short request behind a long one waits for all of it, even when a slot is free. [TESTING.md](TESTING.md#4-before-and-after-two-engine-changes) has the numbers for 512 against 128.
+**Cost.** A smaller chunk makes the pause of the running rows shorter and the prompt slower to read, since each chunk is followed by a decode step. And nobody else is admitted until a long prompt is read, so a short request behind it waits for all of it, even when a slot is free. [TESTING.md](TESTING.md#4-before-and-after-two-engine-changes) has the numbers for 512 against 128.
 
 **Alternatives.**
 
-- One request per turn, which was the first version. A burst of 8 short prompts became 8 passes, each followed by a decode step, and the time to first token grew like a staircase.
+- One request per turn, which was the first version. A burst of 8 short prompts became 8 passes, each followed by a decode step, so the last one waited for all of them.
 - Prompt tokens and decode tokens in the same forward pass, as vLLM does. That needs attention over rows with different numbers of new tokens, which mlx-lm's model code does not do.
 - Several long prompts in one pass. One long prompt already keeps the GPU busy, so a second one gains little and makes the first caller wait for both.
 
@@ -51,7 +50,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 ## D5. One sampling graph for the whole batch
 
-**Picked.** The next tokens of all rows, greedy or with temperature, top-k and top-p, are picked in one computation on the GPU, and Python reads the result once per step. Each row has its own settings in it. The sort for top-k and top-p only runs when some row needs it.
+**Picked.** The next tokens of all rows are picked in one computation on the GPU, each row with its own temperature, top-k and top-p, and Python reads the result once per step. The sort for top-k and top-p only runs when some row needs it.
 
 **Alternative.** Sampling row by row, which was the first version. With the default settings (temperature 0.7, top_p 0.9) every row paid a sort of the whole vocabulary and made Python wait for the GPU, in every step.
 
@@ -68,7 +67,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** A request waits in the queue for a free batch slot, and only a full queue (`MAX_QUEUE` waiting) gets 429. Memory is bounded by the settings and not checked at run time: `MAX_BATCH` 8 times `MAX_CONTEXT_TOKENS` 8192 at 36,864 bytes per token is at most about 2.4 GB, on top of the 1.75 GB model. MLX also keeps freed arrays for reuse, and by default that pool can grow to most of the Mac's memory, so I cap it at 1 GiB, which is 1.07 GB ([INCIDENTS.md](INCIDENTS.md#freed-memory-grew-to-9-gb-in-a-burst-of-long-prompts)).
 
-**Alternative.** Not admitting anybody above a `MEMORY_LIMIT_GB`, which the first version did. With these sizes it could never fire, and it ignored the freed arrays, so it looked like protection without being any.
+**Alternative.** Admitting nobody above a `MEMORY_LIMIT_GB`, which the first version did. With these sizes it could never fire, and it ignored the freed arrays, so it looked like protection without being any.
 
 ## D8. Prefix cache for system prompts only
 
@@ -84,7 +83,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 - Ignoring every field, which the first version did: a client that asked for JSON got prose with a 200 and could not tell. After a 400 my gateway tries another provider.
 - Refusing every field I do not know: clients also send harmless ones, such as `user` and `metadata`.
-- Building JSON mode. The server would have to work out at every step which of the 151,936 tokens may come next, and that is out of scope.
+- Building JSON mode. The server would have to work out at every step which of the 151,936 tokens may come next. That is out of scope.
 
 ## D10. Failures stay as small as they can
 
@@ -96,7 +95,7 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** At temperature 0 a request must give the same tokens alone and in a batch. One difference is allowed: where two tokens are almost equally likely, the batch may pick the other one. A batch has other shapes and padding, so the GPU adds the same numbers in another order, and float16 rounds the sum a little differently. The real-model tests allow this only when the top two scores of the solo run are at most 0.05 apart (float16 values near 20 are 0.0156 apart).
 
-**Alternative.** Requiring identical tokens always. A join test failed on such a pair, with a gap of 0.0156. The older code flips there too when the join lands on a different step, so no change to my code would fix it ([INCIDENTS.md](INCIDENTS.md#a-join-test-flipped-one-token)).
+**Alternative.** Requiring identical tokens always. A join test failed on such a pair, and the code from before my change flips in the same way, so there was nothing to fix in it ([INCIDENTS.md](INCIDENTS.md#a-join-test-flipped-one-token)).
 
 ## D12. Batching off is the same loop with a batch of 1
 
@@ -108,11 +107,11 @@ Each entry says what I picked, what it costs, and what I did not pick and why. T
 
 **Picked.** Sasta keeps only the limits that protect the machine it runs on: batch size, queue length, context length, and message and body size. My gateway has the keys and the rate limits per client. The server listens on `127.0.0.1` only, and an optional `SHARED_SECRET` guards `/v1/*` and `/metrics`.
 
-**Alternative.** Rate limits per client inside Sasta. That repeats what the gateway already does, and Sasta sees one caller, the gateway, and not the real users.
+**Alternative.** Rate limits per client inside Sasta. That repeats what the gateway already does, and Sasta sees only one caller, the gateway.
 
 ## D14. Cheap checks before tokenizing
 
-**Picked.** The limits on body and message size and the check for room in the queue run before the prompt is tokenized. Tokenizing itself runs in a worker thread. The tokenizer gives the same results when 8 threads share it ([TESTING.md](TESTING.md#7-tokenizer-thread-check)).
+**Picked.** The limits on body and message size and the check for room in the queue run before the prompt is tokenized. Tokenizing runs in a worker thread, which is safe with this tokenizer ([TESTING.md](TESTING.md#7-tokenizer-thread-check)).
 
 **Why.** The first version tokenized on the event loop before any check, so one huge body stalled every stream, and a request about to get 429 still paid for tokenizing.
 
